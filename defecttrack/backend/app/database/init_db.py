@@ -39,8 +39,9 @@ STATUSES = [  # code, name, colour, order, initial, closed
     ("OPEN", "Open", "#4F7CAC", 1, True, False),
     ("IN_PROGRESS", "In Progress", "#7A6FD0", 2, False, False),
     ("READY_FOR_RETEST", "Ready for Retest", "#2F9C95", 3, False, False),
-    ("REOPENED", "Reopened", "#B5527A", 4, False, False),
-    ("CLOSED", "Closed", "#6B7A8C", 5, False, True),
+    ("ACCEPTED", "Accepted", "#5B9E6B", 4, False, False),
+    ("REOPENED", "Reopened", "#B5527A", 5, False, False),
+    ("CLOSED", "Closed", "#6B7A8C", 6, False, True),
 ]
 
 LEADS = ["ADMIN", "TEST_LEAD"]
