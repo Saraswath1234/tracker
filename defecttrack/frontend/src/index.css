@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-canvas: 243 245 248;
+    --color-surface: 255 255 255;
+    --color-line: 226 230 237;
+    --color-ink: 26 34 51;
+    --color-muted: 94 106 125;
+    --color-brand-50: 241 245 253;
+    --color-brand-100: 228 236 251;
+    --color-brand-600: 44 91 214;
+    --color-brand-700: 36 76 176;
+    --color-danger-50: 252 238 238;
+    --color-danger-600: 194 65 65;
+    --color-success-50: 233 246 240;
+    --color-success-600: 36 133 95;
+  }
+
+  html.dark {
+    --color-canvas: 11 18 32;
+    --color-surface: 20 29 47;
+    --color-line: 40 53 78;
+    --color-ink: 238 242 248;
+    --color-muted: 148 163 184;
+    --color-brand-50: 27 42 74;
+    --color-brand-100: 35 55 96;
+    --color-brand-600: 78 134 255;
+    --color-brand-700: 122 165 255;
+    --color-danger-50: 66 26 33;
+    --color-danger-600: 248 113 113;
+    --color-success-50: 18 56 44;
+    --color-success-600: 52 211 153;
+  }
+
+  html, body, #root { height: 100%; }
+  body { @apply bg-canvas text-ink font-sans antialiased transition-colors duration-150; font-feature-settings: "tnum" 1; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-600 ring-offset-2; }
+  html.dark :focus-visible { @apply ring-offset-canvas; }
+  html.dark select option { background-color: rgb(var(--color-surface)); color: rgb(var(--color-ink)); }
+}
+
+@layer components {
+  .card { @apply rounded-lg border border-line bg-white; }
+  .input {
+    @apply w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted/70
+      focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-canvas;
+  }
+  .label { @apply mb-1.5 block text-sm font-medium text-ink; }
+}
+
+html.dark .bg-white { background-color: rgb(var(--color-surface)) !important; }
+html.dark .bg-white\/90 { background-color: rgb(var(--color-surface) / 0.9) !important; }
+html.dark .hover\:bg-white:hover { background-color: rgb(var(--color-surface)) !important; }
+html.dark .file\:bg-white::file-selector-button { background-color: rgb(var(--color-surface)) !important; color: rgb(var(--color-ink)) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

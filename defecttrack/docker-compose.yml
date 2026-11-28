@@ -1,0 +1,16 @@
+# Optional: runs PostgreSQL for DefectTrack if you don't want to install it yourself.
+#   docker compose up -d
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: defecttrack
+      POSTGRES_PASSWORD: defecttrack
+      POSTGRES_DB: defecttrack
+    ports:
+      - "5434:5432"
+    volumes:
+      - defecttrack_pg:/var/lib/postgresql/data
+volumes:
+  defecttrack_pg:

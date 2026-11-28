@@ -1,0 +1,552 @@
+"""Defect business logic: creation with safe IDs, edits, workflow, retest, comments, attachments."""
+
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import HTTPException, UploadFile
+from sqlalchemy import Select, asc, desc, func, or_, select, update
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import (
+    Defect, DefectAttachment, DefectComment, DefectHistory, Priority, Project, ProjectMember, ProjectModule,
+    RetestRecord, Status, User, WorkflowTransition,
+)
+from app.models import Role
+from app.schemas.defect import (
+    REQUIRED_ON_CREATE, DefectCreate, DefectDetail, DefectListItem, DefectPermissions, DefectUpdate,
+    PendingRetestItem, TransitionOption,
+)
+from app.services import history_service, notification_service
+from app.services.project_access import accessible_project_ids, can_view_defect, scope_defects
+from app.services.settings_service import get_setting
+from app.utilities import permissions as P
+
+CONTENT_FIELDS = {
+    "module_name": "Module", "summary": "Summary", "description": "Description", "environment": "Environment",
+    "application_url": "Application URL",
+}
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------- lookups and guards
+
+def get_defect(db: Session, user: User, defect_id: int) -> Defect:
+    d = db.get(Defect, defect_id)
+    if d is None or d.project.is_deleted or not can_view_defect(db, user, d):
+        raise HTTPException(404, "Defect not found, or you don't have access to it.")
+    return d
+
+
+def get_by_code(db: Session, user: User, code: str) -> Defect:
+    d = db.scalar(select(Defect).where(func.upper(Defect.defect_code) == code.upper()))
+    if d is None or not can_view_defect(db, user, d):
+        raise HTTPException(404, "Defect not found, or you don't have access to it.")
+    return d
+
+
+def status_by_code(db: Session, code: str) -> Status:
+    s = db.scalar(select(Status).where(Status.code == code))
+    if s is None:
+        raise HTTPException(500, f"Status {code} is missing. Run the database initialiser.")
+    return s
+
+
+def _is_member(db: Session, user: User, project_id: int, role: str | None = None) -> bool:
+    stmt = select(ProjectMember.id).where(ProjectMember.project_id == project_id, ProjectMember.user_id == user.id)
+    if role:
+        stmt = stmt.where(ProjectMember.member_role == role)
+    return db.scalar(stmt) is not None
+
+
+def _role(user: User) -> str:
+    return user.role.code
+
+
+def _can_edit(db: Session, user: User, d: Defect) -> bool:
+    if user.has_permission(P.DEFECTS_EDIT_ALL):
+        return True
+    if d.status.is_closed or not user.has_permission(P.DEFECTS_CREATE):
+        return False
+    # Any tester with project access may edit open defects (every change records actor in DefectHistory).
+    return True
+
+
+def _can_assign_developer(db: Session, user: User, d: Defect | None) -> bool:
+    if user.has_permission(P.DEFECTS_ASSIGN):
+        return True
+    rule = get_setting(db, "assignment_rules").get("testers_can_assign_developer", True)
+    if not (rule and user.has_permission(P.DEFECTS_CREATE)):
+        return False
+    return d is None or not d.status.is_closed
+
+
+def _allowed_transitions(db: Session, user: User, d: Defect) -> list[WorkflowTransition]:
+    rules = list(db.scalars(select(WorkflowTransition).where(WorkflowTransition.from_status_id == d.status_id)).unique())
+    out = [r for r in rules if (_role(user) in r.allowed_roles or (user.is_admin and "ADMIN" in r.allowed_roles)) and r.to_status.is_active]
+    return sorted(out, key=lambda r: r.to_status.sort_order)
+
+
+def _developer_recipients(db: Session, d: Defect) -> list[User]:
+    """Return the linked developer if active, otherwise all active developer accounts in the project."""
+    if d.assigned_developer and d.assigned_developer.is_active:
+        return [d.assigned_developer]
+    return list(db.scalars(
+        select(User).join(ProjectMember, ProjectMember.user_id == User.id)
+        .where(ProjectMember.project_id == d.project_id, ProjectMember.member_role == "DEVELOPER", User.is_active)
+    ).unique())
+
+
+def _default_developer(db: Session, project_id: int) -> User | None:
+    """Return the project's active shared developer account (or the active DEVELOPER account)."""
+    return db.scalar(
+        select(User).join(ProjectMember, ProjectMember.user_id == User.id)
+        .where(ProjectMember.project_id == project_id, ProjectMember.member_role == "DEVELOPER", User.is_active)
+        .order_by(User.id).limit(1)
+    ) or db.scalar(
+        select(User).join(Role).where(Role.code == "DEVELOPER", User.is_active).order_by(User.id).limit(1)
+    )
+
+
+def match_user(db: Session, name: str | None, role_codes: tuple[str, ...]) -> User | None:
+    """Link a typed name to an active account (case-insensitive) so that person gets notifications and access."""
+    if not name:
+        return None
+    return db.scalar(select(User).join(Role).where(
+        func.lower(func.trim(User.full_name)) == name.strip().lower(), User.is_active, Role.code.in_(role_codes)
+    ).order_by(User.id).limit(1))
+
+
+def match_module(project: Project, name: str | None) -> ProjectModule | None:
+    if not name:
+        return None
+    return next((m for m in project.modules if m.name.lower() == name.strip().lower()), None)
+
+
+TESTER_ROLES = ("TESTER", "TEST_LEAD", "ADMIN")
+DEVELOPER_ROLES = ("DEVELOPER",)
+
+
+def _validate_priority(db: Session, priority_id: int) -> Priority:
+    p = db.get(Priority, priority_id)
+    if p is None or not p.is_active:
+        raise HTTPException(422, detail=[{"loc": ["body", "priority_id"], "msg": "Choose a valid priority."}])
+    return p
+
+
+# ---------------------------------------------------------------- ID generation
+
+def next_defect_code(db: Session, project_id: int) -> str:
+    """Atomically increment the project's counter. UPDATE ... RETURNING takes a row lock held until commit,
+    so concurrent creates are serialised and IDs never repeat (and never read a stale cached value)."""
+    code, number = db.execute(
+        update(Project).where(Project.id == project_id)
+        .values(last_defect_number=Project.last_defect_number + 1)
+        .returning(Project.code, Project.last_defect_number)
+    ).one()
+    fmt = get_setting(db, "defect_id_format")
+    sep, infix, pad = fmt.get("separator", "-"), fmt.get("infix", "DEF"), int(fmt.get("padding", 3))
+    return sep.join([code] + ([infix] if infix else []) + [str(number).zfill(pad)])
+
+
+# ---------------------------------------------------------------- create / update / delete
+
+def create_defect(db: Session, user: User, body: DefectCreate, commit: bool = True) -> Defect:
+    if not user.has_permission(P.DEFECTS_CREATE):
+        raise HTTPException(403, "Your role can't log defects.")
+    if not body.tester_name and _role(user) == "TESTER":
+        body.tester_name = user.full_name  # a tester logging a defect is the default tester
+    missing = [{"loc": ["body", f], "msg": f"{label} is required."} for f, label in REQUIRED_ON_CREATE.items() if getattr(body, f) in (None, "")]
+    if missing:
+        raise HTTPException(422, detail=missing)
+
+    project = db.get(Project, body.project_id)
+    ids = accessible_project_ids(db, user)
+    if project is None or project.is_deleted or (ids is not None and project.id not in ids):
+        raise HTTPException(422, detail=[{"loc": ["body", "project_id"], "msg": "Open a project you're assigned to and add the defect from there."}])
+    if project.status != "Active":
+        raise HTTPException(422, detail=[{"loc": ["body", "project_id"], "msg": "This project is inactive."}])
+    priority = _validate_priority(db, body.priority_id)
+    if body.developer_name and not _can_assign_developer(db, user, None):
+        raise HTTPException(403, "Only a test lead can set the developer.")
+    module = match_module(project, body.module_name)
+    dev = match_user(db, body.developer_name, DEVELOPER_ROLES) if body.developer_name else _default_developer(db, project.id)
+    tester = match_user(db, body.tester_name, TESTER_ROLES)
+
+    d = Defect(
+        defect_code=next_defect_code(db, project.id), project_id=project.id,
+        module_id=module.id if module else None, module_name=module.name if module else body.module_name,
+        summary=body.summary, description=body.description, environment=body.environment,
+        application_url=body.application_url, priority_id=priority.id,
+        status_id=db.scalar(select(Status.id).where(Status.is_initial).order_by(Status.sort_order)) or status_by_code(db, "OPEN").id,
+        created_by_id=user.id,
+        developer_name=dev.full_name if dev else body.developer_name, assigned_developer_id=dev.id if dev else None,
+        tester_name=tester.full_name if tester else body.tester_name, assigned_tester_id=tester.id if tester else None,
+    )
+    db.add(d)
+    db.flush()
+    history_service.record(db, d, user, "CREATED", note=d.summary)
+    if d.developer_name:
+        history_service.record(db, d, user, "ASSIGNMENT_CHANGED", "Developer", None, d.developer_name)
+    history_service.record(db, d, user, "ASSIGNMENT_CHANGED", "Tester", None, d.tester_name)
+
+    msg = f"{user.full_name} logged {d.defect_code} in {project.code} ({priority.name}): {d.summary}"
+    notification_service.notify(db, [dev, tester], "defect_assigned", f"{d.defect_code} assigned to you", msg, d, exclude=user)
+    leads = list(db.scalars(select(User).join(Role).where(Role.code.in_(("TEST_LEAD", "ADMIN")), User.is_active)).unique())
+    extra_devs = [] if dev else _developer_recipients(db, d)
+    notification_service.notify(db, [u for u in [*leads, *extra_devs] if u not in (dev, tester)], "defect_created",
+                                f"New defect {d.defect_code}", msg, d, exclude=user)
+    if commit:
+        db.commit()
+    return d
+
+
+def update_defect(db: Session, user: User, defect_id: int, body: DefectUpdate) -> Defect:
+    d = get_defect(db, user, defect_id)
+    fields = body.model_fields_set
+    content = (set(CONTENT_FIELDS) | {"priority_id"}) & fields
+    if content and not _can_edit(db, user, d):
+        raise HTTPException(403, "You can't edit this defect.")
+
+    for f in content & set(CONTENT_FIELDS):
+        new = getattr(body, f)
+        if f in REQUIRED_ON_CREATE and not new:
+            raise HTTPException(422, detail=[{"loc": ["body", f], "msg": f"{CONTENT_FIELDS[f]} is required."}])
+        if f == "module_name":
+            m = match_module(d.project, new)
+            new = m.name if m else new
+            d.module_id = m.id if m else None
+        old = getattr(d, f)
+        if new != old:
+            setattr(d, f, new)
+            history_service.record(db, d, user, "FIELD_UPDATED", CONTENT_FIELDS[f], old, new)
+
+    if "priority_id" in content and body.priority_id and body.priority_id != d.priority_id:
+        p = _validate_priority(db, body.priority_id)
+        history_service.record(db, d, user, "PRIORITY_CHANGED", "Priority", d.priority.name, p.name)
+        d.priority_id = p.id
+
+    recipients = []
+    if "developer_name" in fields and (body.developer_name or None) != d.developer_name:
+        if not _can_assign_developer(db, user, d):
+            raise HTTPException(403, "Only a test lead can change the developer.")
+        dev = match_user(db, body.developer_name, DEVELOPER_ROLES)
+        new = dev.full_name if dev else body.developer_name
+        history_service.record(db, d, user, "ASSIGNMENT_CHANGED", "Developer", d.developer_name, new)
+        d.developer_name, d.assigned_developer_id = new, dev.id if dev else None
+        recipients.extend([dev] if dev else (_developer_recipients(db, d) if new else []))
+
+    if "tester_name" in fields and (body.tester_name or None) != d.tester_name:
+        if not (user.has_permission(P.DEFECTS_ASSIGN) or _can_edit(db, user, d)):
+            raise HTTPException(403, "You can't change the tester.")
+        if not body.tester_name:
+            raise HTTPException(422, detail=[{"loc": ["body", "tester_name"], "msg": "Tester name is required."}])
+        tester = match_user(db, body.tester_name, TESTER_ROLES)
+        new = tester.full_name if tester else body.tester_name
+        history_service.record(db, d, user, "ASSIGNMENT_CHANGED", "Tester", d.tester_name, new)
+        d.tester_name, d.assigned_tester_id = new, tester.id if tester else None
+        recipients.append(tester)
+
+    db.flush()
+    notification_service.notify(db, recipients, "defect_assigned", f"{d.defect_code} assigned to you",
+                                f"{user.full_name} assigned you {d.defect_code}: {d.summary}", d, exclude=user)
+    db.commit()
+    db.refresh(d)
+    return d
+
+
+def _require_delete(user: User) -> None:
+    # Enforced here on the server; hiding buttons in the UI is only a convenience.
+    if not user.has_permission(P.RECORDS_DELETE):
+        raise HTTPException(403, "Only an admin can delete records.")
+
+
+def delete_defect(db: Session, user: User, defect_id: int) -> None:
+    _require_delete(user)
+    d = get_defect(db, user, defect_id)
+    d.is_deleted, d.deleted_at, d.deleted_by_id = True, now(), user.id
+    history_service.record(db, d, user, "DELETED", note=d.summary)
+    db.commit()
+
+
+def restore_defect(db: Session, user: User, defect_id: int) -> Defect:
+    _require_delete(user)
+    d = db.get(Defect, defect_id)
+    if d is None or not d.is_deleted:
+        raise HTTPException(404, "Deleted defect not found.")
+    if d.project.is_deleted:
+        raise HTTPException(409, f"Restore project {d.project.code} first.")
+    d.is_deleted, d.deleted_at, d.deleted_by_id = False, None, None
+    history_service.record(db, d, user, "RESTORED", note=d.summary)
+    db.commit()
+    return d
+
+
+def deleted_defects(db: Session, user: User) -> list[Defect]:
+    _require_delete(user)
+    return list(db.scalars(select(Defect).where(Defect.is_deleted).order_by(Defect.deleted_at.desc().nulls_last())).unique())
+
+
+# ---------------------------------------------------------------- workflow
+
+def _apply_transition(db: Session, user: User, d: Defect, to_status_id: int, comment: str | None, action: str = "STATUS_CHANGED") -> None:
+    rule = db.scalar(select(WorkflowTransition).where(
+        WorkflowTransition.from_status_id == d.status_id, WorkflowTransition.to_status_id == to_status_id))
+    target = db.get(Status, to_status_id)
+    if rule is None or target is None:
+        raise HTTPException(409, f"A defect can't move from {d.status.name} to {target.name if target else 'that status'}.")
+    if rule not in _allowed_transitions(db, user, d):
+        raise HTTPException(403, f"Your role can't move a defect from {d.status.name} to {target.name}.")
+    comment = (comment or "").strip() or None
+    if rule.requires_comment and not comment:
+        raise HTTPException(422, detail=[{"loc": ["body", "comment"], "msg": f"Add a comment to move this defect to {target.name}."}])
+
+    old = d.status
+    d.status_id = target.id
+    if target.code == "READY_FOR_RETEST":
+        d.fixed_at = now()
+    if target.is_closed:
+        d.closed_at = now()
+    elif old.is_closed:
+        d.closed_at = None
+    history_service.record(db, d, user, action, "Status", old.name, target.name, note=comment)
+    if comment:
+        db.add(DefectComment(defect_id=d.id, author_id=user.id, body=comment))
+    db.flush()
+    db.refresh(d)
+
+    msg = f"{user.full_name} moved {d.defect_code} from {old.name} to {target.name}."
+    if comment:
+        msg += f" Comment: {comment[:300]}"
+    if target.code == "READY_FOR_RETEST":
+        notification_service.notify(db, [d.assigned_tester or d.created_by], "ready_for_retest",
+                                    f"{d.defect_code} is ready for retest", msg, d, exclude=user)
+    elif action == "RETEST_FAILED" or target.code == "REOPENED":
+        # Notify the linked developer, or fall back to shared project developers and leads for typed names.
+        leads = list(db.scalars(select(User).join(Role).where(Role.code.in_(("TEST_LEAD", "ADMIN")), User.is_active)).unique())
+        reopen_targets = [d.assigned_developer] if (d.assigned_developer and d.assigned_developer.is_active) else [*_developer_recipients(db, d), *leads]
+        notification_service.notify(db, reopen_targets, "retest_failed",
+                                    f"{d.defect_code} failed retest and moved back to Open", msg, d, exclude=user)
+    else:
+        notification_service.notify(db, [*_developer_recipients(db, d), d.assigned_tester, d.created_by], "status_changed",
+                                    f"{d.defect_code} is now {target.name}", msg, d, exclude=user)
+
+
+def transition(db: Session, user: User, defect_id: int, to_status_id: int, comment: str | None) -> Defect:
+    d = get_defect(db, user, defect_id)
+    _apply_transition(db, user, d, to_status_id, comment)
+    db.commit()
+    return d
+
+
+RETEST_OUTCOME = {
+    "PASS": ("CLOSED", "Retest passed", "RETEST_PASSED"),
+    "ACCEPT": ("ACCEPTED", "Developer explanation accepted", "RETEST_ACCEPTED"),
+    "FAIL": ("OPEN", "Retest failed", "RETEST_FAILED"),
+}
+
+
+def retest(db: Session, user: User, defect_id: int, result: str, comments: str) -> Defect:
+    if not user.has_permission(P.DEFECTS_RETEST):
+        raise HTTPException(403, "Your role can't retest defects.")
+    d = get_defect(db, user, defect_id)
+    if d.status.code != "READY_FOR_RETEST":
+        raise HTTPException(409, f"{d.defect_code} isn't waiting for retest (it's {d.status.name}). Refresh the list.")
+    status_code, label, action = RETEST_OUTCOME[result]
+    target = status_by_code(db, status_code)
+    db.add(RetestRecord(defect_id=d.id, tester_id=user.id, result=result, comments=comments))
+    _apply_transition(db, user, d, target.id, f"{label}: {comments}", action=action)
+    db.commit()
+    return d
+
+
+# ---------------------------------------------------------------- comments and attachments
+
+def add_comment(db: Session, user: User, defect_id: int, body: str) -> DefectComment:
+    if not user.has_permission(P.DEFECTS_COMMENT):
+        raise HTTPException(403, "Your role can't comment.")
+    d = get_defect(db, user, defect_id)
+    c = DefectComment(defect_id=d.id, author_id=user.id, body=body)
+    db.add(c)
+    history_service.record(db, d, user, "COMMENTED", note=body[:1000])
+    d.updated_at = now()
+    db.flush()
+    notification_service.notify(db, [*_developer_recipients(db, d), d.assigned_tester, d.created_by], "comment_added",
+                                f"New comment on {d.defect_code}", f"{user.full_name}: {body[:300]}", d, exclude=user)
+    db.commit()
+    db.refresh(c)
+    return c
+
+
+def add_attachments(db: Session, user: User, defect_id: int, files: list[UploadFile]) -> list[DefectAttachment]:
+    d = get_defect(db, user, defect_id)
+    if not (_can_edit(db, user, d) or user.has_permission(P.DEFECTS_COMMENT)):
+        raise HTTPException(403, "You can't add screenshots to this defect.")
+    rules = get_setting(db, "attachments")
+    allowed, max_bytes = set(rules["allowed_types"]), int(rules["max_size_mb"]) * 1024 * 1024
+    folder = Path(get_settings().upload_dir) / str(d.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    saved, written = [], []
+    try:
+        for f in files:
+            if f.content_type not in allowed:
+                raise HTTPException(422, f"{f.filename}: only PNG, JPEG, GIF and WebP images are allowed.")
+            data = f.file.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise HTTPException(422, f"{f.filename} is larger than {rules['max_size_mb']} MB.")
+            if not data:
+                raise HTTPException(422, f"{f.filename} is empty.")
+            ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}.get(f.content_type, "")
+            path = folder / f"{uuid.uuid4().hex}{ext}"
+            path.write_bytes(data)
+            written.append(path)
+            name = (f.filename or f"screenshot{ext}")[:255]
+            a = DefectAttachment(defect_id=d.id, file_name=name, stored_path=str(path), content_type=f.content_type,
+                                 size_bytes=len(data), uploaded_by_id=user.id)
+            db.add(a)
+            saved.append(a)
+            history_service.record(db, d, user, "ATTACHMENT_ADDED", "Screenshot", None, name)
+        d.updated_at = now()
+        db.commit()
+    except Exception:
+        db.rollback()
+        for p in written:
+            p.unlink(missing_ok=True)
+        raise
+    return saved
+
+
+def delete_comment(db: Session, user: User, comment_id: int) -> None:
+    _require_delete(user)
+    c = db.get(DefectComment, comment_id)
+    if c is None or c.is_deleted:
+        raise HTTPException(404, "Comment not found.")
+    d = get_defect(db, user, c.defect_id)
+    c.is_deleted, c.deleted_at, c.deleted_by_id = True, now(), user.id
+    history_service.record(db, d, user, "COMMENT_DELETED", "Comment", c.body[:1000], None, note=f"Comment by {c.author.full_name}")
+    db.commit()
+
+
+def get_attachment(db: Session, user: User, attachment_id: int) -> DefectAttachment:
+    a = db.get(DefectAttachment, attachment_id)
+    if a is None or a.is_deleted:
+        raise HTTPException(404, "Attachment not found.")
+    get_defect(db, user, a.defect_id)
+    return a
+
+
+def delete_attachment(db: Session, user: User, attachment_id: int) -> None:
+    a = get_attachment(db, user, attachment_id)
+    if not (user.has_permission(P.RECORDS_DELETE) or a.uploaded_by_id == user.id):
+        raise HTTPException(403, "Only the uploader or an admin can remove this screenshot.")
+    d = db.get(Defect, a.defect_id)
+    # Soft delete: the file and row are kept for audit; the screenshot is just hidden.
+    a.is_deleted, a.deleted_at, a.deleted_by_id = True, now(), user.id
+    history_service.record(db, d, user, "ATTACHMENT_REMOVED", "Screenshot", a.file_name, None)
+    db.commit()
+
+
+# ---------------------------------------------------------------- listing
+
+SORTS = {
+    "defect_code": Defect.id, "project": Project.code, "module": Defect.module_name, "summary": Defect.summary,
+    "priority": Priority.sort_order, "status": Status.sort_order, "developer": Defect.developer_name,
+    "tester": Defect.tester_name, "created_at": Defect.created_at, "updated_at": Defect.updated_at,
+}
+
+
+def filtered_query(db: Session, user: User, f: dict) -> Select:
+    stmt = (
+        select(Defect)
+        .join(Project, Project.id == Defect.project_id)
+        .join(Priority, Priority.id == Defect.priority_id)
+        .join(Status, Status.id == Defect.status_id)
+        .where(Project.is_deleted.is_(False))
+    )
+    stmt = scope_defects(db, user, stmt)
+    if q := (f.get("search") or "").strip():
+        like = f"%{q}%"
+        stmt = stmt.where(or_(Defect.defect_code.ilike(like), Defect.summary.ilike(like)))
+    for key, col in (("project_id", Defect.project_id), ("priority_id", Defect.priority_id)):
+        if f.get(key):
+            stmt = stmt.where(col == f[key])
+    for key, col in (("module", Defect.module_name), ("developer", Defect.developer_name), ("tester", Defect.tester_name)):
+        if v := (f.get(key) or "").strip():
+            stmt = stmt.where(col.ilike(f"%{v}%"))
+    if f.get("status_id"):
+        stmt = stmt.where(Defect.status_id.in_([int(s) for s in str(f["status_id"]).split(",") if s]))
+    if f.get("status_code"):
+        stmt = stmt.where(Status.code == f["status_code"])
+    if f.get("open_only"):
+        stmt = stmt.where(Status.is_closed.is_(False))
+    if f.get("date_from"):
+        stmt = stmt.where(Defect.created_at >= f["date_from"])
+    if f.get("date_to"):
+        stmt = stmt.where(Defect.created_at < f["date_to"])
+    return stmt
+
+
+def _age(d: Defect) -> tuple[int, bool]:
+    end = d.closed_at or now()
+    days = max(0, (end - d.created_at).days)
+    return days, (not d.status.is_closed and days > d.priority.sla_days)
+
+
+def to_list_item(d: Defect, cls=DefectListItem, **extra):
+    days, breached = _age(d)
+    return cls.model_validate({**{k: getattr(d, k) for k in cls.model_fields if hasattr(d, k)},
+                               "age_days": days, "sla_breached": breached, **extra})
+
+
+def list_defects(db: Session, user: User, f: dict, sort: str, order: str, page: int, page_size: int):
+    stmt = filtered_query(db, user, f)
+    total = db.scalar(select(func.count()).select_from(stmt.with_only_columns(Defect.id).order_by(None).subquery()))
+    col = SORTS.get(sort, Defect.updated_at)
+    direction = asc if order == "asc" else desc
+    stmt = stmt.order_by(direction(col).nulls_last(), desc(Defect.id)).offset((page - 1) * page_size).limit(page_size)
+    items = [to_list_item(d) for d in db.scalars(stmt).unique()]
+    return items, total or 0
+
+
+def pending_retest(db: Session, user: User, project_id: int | None) -> list[PendingRetestItem]:
+    stmt = filtered_query(db, user, {"project_id": project_id, "status_code": "READY_FOR_RETEST"})
+    defects = list(db.scalars(stmt.order_by(Priority.sort_order, Defect.fixed_at.asc().nulls_last())).unique())
+    if not defects:
+        return []
+    ids = [d.id for d in defects]
+    fails = dict(db.execute(select(RetestRecord.defect_id, func.count()).where(
+        RetestRecord.defect_id.in_(ids), RetestRecord.result == "FAIL").group_by(RetestRecord.defect_id)).all())
+    last = {}
+    for r in db.scalars(select(RetestRecord).where(RetestRecord.defect_id.in_(ids)).order_by(RetestRecord.created_at)):
+        last[r.defect_id] = r.result
+    return [to_list_item(d, PendingRetestItem, previous_failures=fails.get(d.id, 0), last_retest_result=last.get(d.id)) for d in defects]
+
+
+# ---------------------------------------------------------------- detail
+
+def detail(db: Session, user: User, d: Defect) -> DefectDetail:
+    history = list(db.scalars(select(DefectHistory).where(DefectHistory.defect_id == d.id)
+                              .order_by(DefectHistory.created_at, DefectHistory.id)).unique())
+    retests = list(db.scalars(select(RetestRecord).where(RetestRecord.defect_id == d.id).order_by(RetestRecord.created_at)).unique())
+    can_edit = _can_edit(db, user, d)
+    perms = DefectPermissions(
+        can_edit=can_edit,
+        can_assign_developer=_can_assign_developer(db, user, d),
+        can_assign_tester=user.has_permission(P.DEFECTS_ASSIGN) or can_edit,
+        can_delete=user.has_permission(P.RECORDS_DELETE),
+        can_delete_comments=user.has_permission(P.RECORDS_DELETE),
+        can_comment=user.has_permission(P.DEFECTS_COMMENT),
+        can_retest=user.has_permission(P.DEFECTS_RETEST) and d.status.code == "READY_FOR_RETEST",
+        can_upload=can_edit or user.has_permission(P.DEFECTS_COMMENT),
+        transitions=[TransitionOption(to_status_id=r.to_status.id, name=r.to_status.name, code=r.to_status.code,
+                                      color=r.to_status.color, requires_comment=r.requires_comment)
+                     for r in _allowed_transitions(db, user, d)],
+    )
+    days, breached = _age(d)
+    data = {k: getattr(d, k) for k in DefectDetail.model_fields if hasattr(d, k) and k not in ("history", "retests", "permissions")}
+    return DefectDetail.model_validate({**data, "history": history, "retests": retests, "permissions": perms,
+                                        "age_days": days, "sla_breached": breached})

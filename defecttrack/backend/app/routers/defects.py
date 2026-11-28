@@ -1,0 +1,161 @@
+from datetime import date, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.middleware.auth import get_current_user, require_permission
+from app.models import User
+from app.schemas.common import Message
+from app.schemas.defect import (
+    AttachmentOut, CommentIn, CommentOut, DefectCreate, DefectDetail, DefectPage, DefectUpdate, DeletedDefect,
+    PendingRetestItem, RetestIn, TransitionIn,
+)
+from app.services import defect_service as svc
+from app.services import excel_service
+from app.utilities.permissions import DEFECTS_CREATE, DEFECTS_RETEST
+
+router = APIRouter(prefix="/api", tags=["defects"])
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def list_filters(
+    search: str | None = None, project_id: int | None = None, module: str | None = None,
+    priority_id: int | None = None, status_id: str | None = None, developer: str | None = None,
+    tester: str | None = None, date_from: date | None = None, date_to: date | None = None, open_only: bool = False,
+) -> dict:
+    return {"search": search, "project_id": project_id, "module": module, "priority_id": priority_id,
+            "status_id": status_id, "developer": developer, "tester": tester, "open_only": open_only,
+            "date_from": date_from, "date_to": date_to + timedelta(days=1) if date_to else None}
+
+
+def xlsx(data: bytes, name: str) -> Response:
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/defects", response_model=DefectPage)
+def list_defects(
+    filters: dict = Depends(list_filters), sort: str = "updated_at", order: str = Query("desc", pattern="^(asc|desc)$"),
+    page: int = Query(1, ge=1), page_size: int = Query(20, ge=5, le=100),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    items, total = svc.list_defects(db, user, filters, sort, order, page, page_size)
+    return DefectPage(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/defects/export")
+def export_defects(filters: dict = Depends(list_filters), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from sqlalchemy import desc
+
+    from app.models import Defect, Project
+    defects = list(db.scalars(svc.filtered_query(db, user, filters).order_by(desc(Defect.id))).unique())
+    project = db.get(Project, filters["project_id"]) if filters.get("project_id") else None
+    prefix = f"{project.code.lower()}-" if project else ""
+    return xlsx(excel_service.export_defects(defects), f"{prefix}defects-{date.today()}.xlsx")
+
+
+@router.get("/defects/import-template")
+def import_template(project_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(require_permission(DEFECTS_CREATE))):
+    project = excel_service.get_import_project(db, user, project_id) if project_id is not None else None
+    prefix = f"{project.code.lower()}-" if project else ""
+    return xlsx(excel_service.import_template(project), f"{prefix}defect-import-template.xlsx")
+
+
+@router.post("/defects/import")
+async def import_defects(project_id: int | None = None, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(require_permission(DEFECTS_CREATE))):
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(422, "Upload an .xlsx file.")
+    return excel_service.import_defects(db, user, await file.read(), project_id=project_id)
+
+
+@router.get("/defects/pending-retest", response_model=list[PendingRetestItem])
+def pending(project_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(require_permission(DEFECTS_RETEST))):
+    return svc.pending_retest(db, user, project_id)
+
+
+@router.get("/defects/deleted", response_model=list[DeletedDefect])
+def deleted(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.deleted_defects(db, user)
+
+
+@router.get("/defects/tester-names", response_model=list[str])
+def tester_names(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Suggestions for the Tester Name field: active testers. Any other name can still be typed."""
+    from app.services.user_service import list_users
+    return [u.full_name for u in list_users(db, include_inactive=False, role_code="TESTER")]
+
+
+@router.get("/defects/by-code/{code}", response_model=DefectDetail)
+def by_code(code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.detail(db, user, svc.get_by_code(db, user, code))
+
+
+@router.post("/defects", response_model=DefectDetail, status_code=201)
+def create(body: DefectCreate, db: Session = Depends(get_db), user: User = Depends(require_permission(DEFECTS_CREATE))):
+    return svc.detail(db, user, svc.create_defect(db, user, body))
+
+
+@router.get("/defects/{defect_id}", response_model=DefectDetail)
+def get(defect_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.detail(db, user, svc.get_defect(db, user, defect_id))
+
+
+@router.patch("/defects/{defect_id}", response_model=DefectDetail)
+def update(defect_id: int, body: DefectUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.detail(db, user, svc.update_defect(db, user, defect_id, body))
+
+
+@router.delete("/defects/{defect_id}", response_model=Message)
+def delete(defect_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    svc.delete_defect(db, user, defect_id)
+    return Message(message="Defect deleted. An admin can restore it from Settings → Deleted records.")
+
+
+@router.post("/defects/{defect_id}/restore", response_model=Message)
+def restore(defect_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    d = svc.restore_defect(db, user, defect_id)
+    return Message(message=f"{d.defect_code} restored.")
+
+
+@router.delete("/comments/{comment_id}", response_model=Message)
+def delete_comment(comment_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    svc.delete_comment(db, user, comment_id)
+    return Message(message="Comment deleted.")
+
+
+@router.post("/defects/{defect_id}/transition", response_model=DefectDetail)
+def transition(defect_id: int, body: TransitionIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.detail(db, user, svc.transition(db, user, defect_id, body.to_status_id, body.comment))
+
+
+@router.post("/defects/{defect_id}/retest", response_model=DefectDetail)
+def retest(defect_id: int, body: RetestIn, db: Session = Depends(get_db), user: User = Depends(require_permission(DEFECTS_RETEST))):
+    return svc.detail(db, user, svc.retest(db, user, defect_id, body.result, body.comments))
+
+
+@router.post("/defects/{defect_id}/comments", response_model=CommentOut, status_code=201)
+def comment(defect_id: int, body: CommentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.add_comment(db, user, defect_id, body.body)
+
+
+@router.post("/defects/{defect_id}/attachments", response_model=list[AttachmentOut], status_code=201)
+def upload(defect_id: int, files: list[UploadFile] = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if len(files) > 10:
+        raise HTTPException(422, "Upload up to 10 screenshots at a time.")
+    return svc.add_attachments(db, user, defect_id, files)
+
+
+@router.get("/attachments/{attachment_id}")
+def download(attachment_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    a = svc.get_attachment(db, user, attachment_id)
+    if not Path(a.stored_path).exists():
+        raise HTTPException(404, "The file is missing from storage.")
+    return FileResponse(a.stored_path, media_type=a.content_type, filename=a.file_name, content_disposition_type="inline")
+
+
+@router.delete("/attachments/{attachment_id}", response_model=Message)
+def remove(attachment_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    svc.delete_attachment(db, user, attachment_id)
+    return Message(message="Screenshot removed.")

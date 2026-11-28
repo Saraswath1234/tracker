@@ -1,0 +1,15 @@
+import {
+  Activity, BarChart3, Bug, ClipboardCheck, FolderKanban, LayoutDashboard, Settings, Users,
+} from "lucide-react";
+
+// `permission` must match the backend permission keys (app/utilities/permissions.py).
+export const NAV_ITEMS = [
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/projects", label: "Projects", icon: FolderKanban },
+  { to: "/defects", label: "Defect Management", icon: Bug },
+  { to: "/pending-retest", label: "Pending Retest", icon: ClipboardCheck, permission: "defects.retest" },
+  { to: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
+  { to: "/team", label: "Team Members", icon: Users, permission: "team.view", roles: ["ADMIN"] },
+  { to: "/activity", label: "Activity History", icon: Activity, permission: "activity.view" },
+  { to: "/settings", label: "Settings", icon: Settings, permission: "settings.manage" },
+];
