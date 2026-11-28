@@ -488,20 +488,25 @@ def seed_demo(db: Session) -> None:
     print(f"Demo projects (CAG, GRM) and project developers ({', '.join(devs)}; password Developer@123) ready.")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--demo", action="store_true", help="add sample projects and demo developers")
-    args = parser.parse_args()
-
+def init_db_core(demo: bool = False) -> None:
+    """Create tables, seed reference data and run migrations. Safe to call repeatedly."""
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db, db.begin():
         db.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS has_admin_access BOOLEAN NOT NULL DEFAULT false"))
         seed_reference(db)
         seed_lead(db)
         run_migrations(db)
-        if args.demo:
+        if demo:
             seed_demo(db)
     print("Database ready.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--demo", action="store_true", help="add sample projects and demo developers")
+    args = parser.parse_args()
+
+    init_db_core(demo=args.demo)
 
 
 if __name__ == "__main__":

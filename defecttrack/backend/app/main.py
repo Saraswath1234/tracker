@@ -18,6 +18,13 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+    # Auto-initialise DB schema + seed data on first run (safe to re-run)
+    try:
+        from app.database.init_db import init_db_core
+        init_db_core()
+    except Exception as exc:  # pragma: no cover
+        import logging
+        logging.getLogger(__name__).warning("init_db skipped: %s", exc)
     start_scheduler()
     yield
     stop_scheduler()
