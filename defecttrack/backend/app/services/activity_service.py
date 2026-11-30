@@ -37,7 +37,12 @@ def list_activity(db: Session, user: User, f: dict, page: int, page_size: int):
         "id": h.id, "action": h.action, "field_name": h.field_name, "old_value": h.old_value, "new_value": h.new_value,
         "note": h.note, "created_at": h.created_at,
         "actor": {"id": h.actor.id, "full_name": h.actor.full_name} if h.actor else None,
-        "defect": {"id": d.id, "defect_code": d.defect_code, "summary": d.summary, "is_deleted": d.is_deleted} if d else None,
+        "defect": {
+            "id": d.id,
+            "defect_code": (h.old_value if h.action == "DELETED" and h.old_value else d.defect_code.split("#DEL")[0]),
+            "summary": d.summary,
+            "is_deleted": d.is_deleted,
+        } if d else None,
         "project": {"id": p.id, "code": p.code, "name": p.name, "is_deleted": p.is_deleted} if p else None,
     } for h, d, p in rows]
     return items, total or 0

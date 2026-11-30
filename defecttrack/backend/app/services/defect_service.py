@@ -140,17 +140,27 @@ def _validate_priority(db: Session, priority_id: int) -> Priority:
 
 # ---------------------------------------------------------------- ID generation
 
+def _parse_defect_number(code: str, sep: str) -> int | None:
+    tail = code.rsplit(sep, 1)[-1] if sep and sep in code else code
+    return int(tail) if tail.isdigit() else None
+
+
 def next_defect_code(db: Session, project_id: int) -> str:
-    """Atomically increment the project's counter. UPDATE ... RETURNING takes a row lock held until commit,
-    so concurrent creates are serialised and IDs never repeat (and never read a stale cached value)."""
-    code, number = db.execute(
-        update(Project).where(Project.id == project_id)
-        .values(last_defect_number=Project.last_defect_number + 1)
-        .returning(Project.code, Project.last_defect_number)
-    ).one()
+    """Pick the lowest unused positive defect number among active (non-deleted) defects.
+    Locks the project row until commit so concurrent creates never collide."""
+    project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
     fmt = get_setting(db, "defect_id_format")
     sep, infix, pad = fmt.get("separator", "-"), fmt.get("infix", "DEF"), int(fmt.get("padding", 3))
-    return sep.join([code] + ([infix] if infix else []) + [str(number).zfill(pad)])
+
+    active_codes = list(db.scalars(
+        select(Defect.defect_code).where(Defect.project_id == project_id, Defect.is_deleted.is_(False))
+    ))
+    used = {n for c in active_codes if (n := _parse_defect_number(c, sep)) is not None}
+    number = 1
+    while number in used:
+        number += 1
+    project.last_defect_number = max(used | {number})
+    return sep.join([project.code] + ([infix] if infix else []) + [str(number).zfill(pad)])
 
 
 # ---------------------------------------------------------------- create / update / delete
@@ -268,8 +278,11 @@ def _require_delete(user: User) -> None:
 def delete_defect(db: Session, user: User, defect_id: int) -> None:
     _require_delete(user)
     d = get_defect(db, user, defect_id)
+    orig_code = d.defect_code
     d.is_deleted, d.deleted_at, d.deleted_by_id = True, now(), user.id
-    history_service.record(db, d, user, "DELETED", note=d.summary)
+    # Free the original defect_code so subsequent defects can reuse this number while keeping history intact.
+    d.defect_code = f"{orig_code}#DEL{d.id}"[:30]
+    history_service.record(db, d, user, "DELETED", "Defect ID", orig_code, None, note=d.summary)
     db.commit()
 
 
@@ -280,8 +293,11 @@ def restore_defect(db: Session, user: User, defect_id: int) -> Defect:
         raise HTTPException(404, "Deleted defect not found.")
     if d.project.is_deleted:
         raise HTTPException(409, f"Restore project {d.project.code} first.")
+    orig_code = d.defect_code.split("#DEL")[0]
+    conflict = db.scalar(select(Defect.id).where(Defect.defect_code == orig_code, Defect.id != d.id))
+    d.defect_code = next_defect_code(db, d.project_id) if conflict else orig_code
     d.is_deleted, d.deleted_at, d.deleted_by_id = False, None, None
-    history_service.record(db, d, user, "RESTORED", note=d.summary)
+    history_service.record(db, d, user, "RESTORED", "Defect ID", None, d.defect_code, note=d.summary)
     db.commit()
     return d
 

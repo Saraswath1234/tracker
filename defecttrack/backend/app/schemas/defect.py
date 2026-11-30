@@ -142,6 +142,11 @@ class DeletedDefect(ORMModel):
     deleted_at: datetime | None
     deleted_by: UserRef | None
 
+    @field_validator("defect_code", mode="before")
+    @classmethod
+    def _clean_deleted_code(cls, v: str) -> str:
+        return v.split("#DEL")[0] if isinstance(v, str) else v
+
 
 class AttachmentOut(ORMModel):
     id: int

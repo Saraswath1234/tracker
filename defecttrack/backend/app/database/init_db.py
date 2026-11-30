@@ -449,12 +449,19 @@ def m016_hidden_admin_access(db: Session) -> None:
     db.execute(update(User).where(User.email.in_(emails)).values(has_admin_access=True))
 
 
+def m017_free_deleted_defect_codes(db: Session) -> None:
+    """Archive defect_code on already-deleted defects so their numbers can be reused."""
+    for d in db.scalars(select(Defect).where(Defect.is_deleted.is_(True))).unique():
+        if "#DEL" not in d.defect_code:
+            d.defect_code = f"{d.defect_code}#DEL{d.id}"[:30]
+
+
 MIGRATIONS = [
     m001_columns, m002_admin, m003_team_testers, m004_accepted_status, m005_notification_events,
     m006_shared_developer, m007_direct_close_workflow, m008_iitm_testers, m009_developer_send_to_retest,
     m010_project_developers, m011_cleanup_team_and_add_akilesh, m012_clean_active_statuses,
     m013_prune_unassigned_notifications, m014_tester_three_buttons, m015_team_admin_only,
-    m016_hidden_admin_access,
+    m016_hidden_admin_access, m017_free_deleted_defect_codes,
 ]
 
 
