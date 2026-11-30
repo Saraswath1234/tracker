@@ -456,12 +456,19 @@ def m017_free_deleted_defect_codes(db: Session) -> None:
             d.defect_code = f"{d.defect_code}#DEL{d.id}"[:30]
 
 
+def m018_renumber_defects_sequentially(db: Session) -> None:
+    """Ensure all active defects per project are numbered sequentially 1..N without gaps."""
+    from app.services.defect_service import _resequence_project_defects
+    for p in db.scalars(select(Project).where(Project.is_deleted.is_(False))).unique():
+        _resequence_project_defects(db, p.id)
+
+
 MIGRATIONS = [
     m001_columns, m002_admin, m003_team_testers, m004_accepted_status, m005_notification_events,
     m006_shared_developer, m007_direct_close_workflow, m008_iitm_testers, m009_developer_send_to_retest,
     m010_project_developers, m011_cleanup_team_and_add_akilesh, m012_clean_active_statuses,
     m013_prune_unassigned_notifications, m014_tester_three_buttons, m015_team_admin_only,
-    m016_hidden_admin_access, m017_free_deleted_defect_codes,
+    m016_hidden_admin_access, m017_free_deleted_defect_codes, m018_renumber_defects_sequentially,
 ]
 
 

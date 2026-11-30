@@ -140,27 +140,57 @@ def _validate_priority(db: Session, priority_id: int) -> Priority:
 
 # ---------------------------------------------------------------- ID generation
 
+def _format_defect_code(project_code: str, fmt: dict, number: int) -> str:
+    sep, infix, pad = fmt.get("separator", "-"), fmt.get("infix", "DEF"), int(fmt.get("padding", 3))
+    return sep.join([project_code] + ([infix] if infix else []) + [str(number).zfill(pad)])
+
+
 def _parse_defect_number(code: str, sep: str) -> int | None:
     tail = code.rsplit(sep, 1)[-1] if sep and sep in code else code
     return int(tail) if tail.isdigit() else None
 
 
+def _resequence_project_defects(db: Session, project_id: int) -> int:
+    """Renumber all active defects in a project sequentially (1..N) by creation order (id ASC)."""
+    project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+    if project is None:
+        return 0
+    fmt = get_setting(db, "defect_id_format")
+    active = list(db.scalars(
+        select(Defect).where(Defect.project_id == project_id, Defect.is_deleted.is_(False)).order_by(Defect.id.asc())
+    ).unique())
+    if not active:
+        project.last_defect_number = 0
+        return 0
+
+    targets = [(d, _format_defect_code(project.code, fmt, idx)) for idx, d in enumerate(active, start=1)]
+    changed = [(d, code) for d, code in targets if d.defect_code != code]
+    if changed:
+        # Two-pass rename avoids UNIQUE constraint collisions when shifting numbers down.
+        for d, _ in changed:
+            d.defect_code = f"__TMP_{d.id}"
+        db.flush()
+        for d, code in changed:
+            d.defect_code = code
+        db.flush()
+
+    project.last_defect_number = len(active)
+    return len(active)
+
+
 def next_defect_code(db: Session, project_id: int) -> str:
-    """Pick the lowest unused positive defect number among active (non-deleted) defects.
-    Locks the project row until commit so concurrent creates never collide."""
+    """Assign the next sequential defect number (max active + 1) while locking the project row."""
     project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
     fmt = get_setting(db, "defect_id_format")
-    sep, infix, pad = fmt.get("separator", "-"), fmt.get("infix", "DEF"), int(fmt.get("padding", 3))
+    sep = fmt.get("separator", "-")
 
     active_codes = list(db.scalars(
         select(Defect.defect_code).where(Defect.project_id == project_id, Defect.is_deleted.is_(False))
     ))
     used = {n for c in active_codes if (n := _parse_defect_number(c, sep)) is not None}
-    number = 1
-    while number in used:
-        number += 1
-    project.last_defect_number = max(used | {number})
-    return sep.join([project.code] + ([infix] if infix else []) + [str(number).zfill(pad)])
+    number = max(used, default=0) + 1
+    project.last_defect_number = number
+    return _format_defect_code(project.code, fmt, number)
 
 
 # ---------------------------------------------------------------- create / update / delete
@@ -280,9 +310,11 @@ def delete_defect(db: Session, user: User, defect_id: int) -> None:
     d = get_defect(db, user, defect_id)
     orig_code = d.defect_code
     d.is_deleted, d.deleted_at, d.deleted_by_id = True, now(), user.id
-    # Free the original defect_code so subsequent defects can reuse this number while keeping history intact.
+    # Free the original defect_code, then renumber remaining active defects sequentially (1..N).
     d.defect_code = f"{orig_code}#DEL{d.id}"[:30]
     history_service.record(db, d, user, "DELETED", "Defect ID", orig_code, None, note=d.summary)
+    db.flush()
+    _resequence_project_defects(db, d.project_id)
     db.commit()
 
 
@@ -293,9 +325,7 @@ def restore_defect(db: Session, user: User, defect_id: int) -> Defect:
         raise HTTPException(404, "Deleted defect not found.")
     if d.project.is_deleted:
         raise HTTPException(409, f"Restore project {d.project.code} first.")
-    orig_code = d.defect_code.split("#DEL")[0]
-    conflict = db.scalar(select(Defect.id).where(Defect.defect_code == orig_code, Defect.id != d.id))
-    d.defect_code = next_defect_code(db, d.project_id) if conflict else orig_code
+    d.defect_code = next_defect_code(db, d.project_id)
     d.is_deleted, d.deleted_at, d.deleted_by_id = False, None, None
     history_service.record(db, d, user, "RESTORED", "Defect ID", None, d.defect_code, note=d.summary)
     db.commit()
@@ -523,7 +553,7 @@ def list_defects(db: Session, user: User, f: dict, sort: str, order: str, page: 
     total = db.scalar(select(func.count()).select_from(stmt.with_only_columns(Defect.id).order_by(None).subquery()))
     col = SORTS.get(sort, Defect.updated_at)
     direction = asc if order == "asc" else desc
-    stmt = stmt.order_by(direction(col).nulls_last(), desc(Defect.id)).offset((page - 1) * page_size).limit(page_size)
+    stmt = stmt.order_by(direction(col).nulls_last(), direction(Defect.id)).offset((page - 1) * page_size).limit(page_size)
     items = [to_list_item(d) for d in db.scalars(stmt).unique()]
     return items, total or 0
 
