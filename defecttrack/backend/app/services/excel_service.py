@@ -1,8 +1,9 @@
 """Excel export (reports, defect lists) and defect import, using OpenPyXL."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+import uuid
 
 from fastapi import HTTPException
 from openpyxl import Workbook, load_workbook
@@ -14,10 +15,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Defect, Priority, Project, User
+from app.models import Defect, DefectAttachment, Priority, Project, Status, User
 from app.schemas.defect import DefectCreate
-from app.services import defect_service
+from app.services import defect_service, history_service
 from app.services.project_access import accessible_project_ids
+from app.services.settings_service import get_setting
 
 HEADER_FILL = PatternFill("solid", fgColor="15233F")
 HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -168,8 +170,22 @@ def export_report(report: dict, defects: list[Defect], filters_label: str) -> by
     return _bytes(wb)
 
 
-IMPORT_HEADERS = ["Project Code", "Module", "Summary", "Description",
-                  "Priority", "Environment", "Application URL", "Developer Name", "Tester Name"]
+IMPORT_HEADERS = DEFECT_HEADERS + ["Screenshots"]
+
+# Maps canonical field -> accepted header names (exported format first, legacy template aliases second)
+IMPORT_ALIASES = {
+    "project": ["Project", "Project Code"],
+    "module": ["Module"],
+    "summary": ["Summary"],
+    "description": ["Description"],
+    "priority": ["Priority"],
+    "status": ["Status"],
+    "developer": ["Developer", "Developer Name"],
+    "tester": ["Tester", "Tester Name"],
+    "environment": ["Environment"],
+    "application_url": ["Application URL"],
+}
+REQUIRED_IMPORT_FIELDS = ["project", "summary", "priority", "environment"]
 
 
 def get_import_project(db: Session, user: User, project_id: int) -> Project:
@@ -183,67 +199,163 @@ def get_import_project(db: Session, user: User, project_id: int) -> Project:
 def import_template(project: Project | None = None) -> bytes:
     wb = Workbook()
     code = project.code if project else "CAG"
-    _sheet(wb, "Defects", IMPORT_HEADERS, [[
-        code, "Login", "Login button unresponsive on Safari", "Clicking Login does nothing.",
-        "High", "QA", "https://qa.example.com/login", "", "Varsha"]], first=True)
-    ws = wb.create_sheet("Instructions")
+    ws = _sheet(wb, "Defects", IMPORT_HEADERS, [[
+        "", code, "Login", "Login button unresponsive on Safari",
+        "High", "Open", "", "Varsha", "", "QA", "", "", "", "", "", "—",
+    ]], first=True)
+    ws.column_dimensions[get_column_letter(len(IMPORT_HEADERS))].width = 25
+
+    inst = wb.create_sheet("Instructions")
     for line in [
-        "Fill one defect per row on the Defects sheet. Delete the example row first.",
-        "Required: Project Code, Module, Summary, Description,",
-        "Priority (by name), Environment and Tester Name. Module, Developer Name and Tester Name are typed freely.",
-        f"All rows must belong to project {code}." if project else "Developer Name is optional.",
+        "Fill one defect per row on the Defects sheet (or upload an exported DefectTrack Excel file directly).",
+        "Delete the example row before importing.",
+        "Required: Project, Summary, Priority (by name), Environment, and Tester.",
+        "Optional: Module, Status (defaults to Open), Developer, and embedded Screenshots.",
+        "Leave Defect ID, Created By, Created, Updated, Fixed, Closed, and Defect age days blank — they are generated automatically.",
+        f"All rows must belong to project {code}." if project else "You can embed PNG/JPEG/GIF/WebP images in the Screenshots column.",
         "If any row has a problem, nothing is imported and you get a list of rows to fix.",
     ]:
-        ws.append([line])
-    ws.column_dimensions["A"].width = 110
+        inst.append([line])
+    inst.column_dimensions["A"].width = 110
     return _bytes(wb)
+
+
+def _image_row_map(ws) -> dict[int, list[bytes]]:
+    """Collect embedded images from worksheet keyed by 1-based row index."""
+    by_row: dict[int, list[tuple[int, bytes]]] = {}
+    for img in getattr(ws, "_images", []):
+        anchor = getattr(img, "anchor", None)
+        frm = getattr(anchor, "_from", None)
+        if frm is None:
+            continue
+        row_1 = frm.row + 1
+        col_1 = frm.col + 1
+        try:
+            data = img._data()
+        except Exception:
+            continue
+        if data:
+            by_row.setdefault(row_1, []).append((col_1, data))
+    return {r: [d for _, d in sorted(items, key=lambda x: x[0])] for r, items in by_row.items()}
+
+
+def _save_imported_images(db: Session, user: User, defect: Defect, images: list[bytes], rules: dict, written: list[Path]) -> int:
+    if not images:
+        return 0
+    allowed = set(rules.get("allowed_types", ["image/png", "image/jpeg", "image/gif", "image/webp"]))
+    max_bytes = int(rules.get("max_size_mb", 10)) * 1024 * 1024
+    fmt_map = {
+        "PNG": ("image/png", ".png"),
+        "JPEG": ("image/jpeg", ".jpg"),
+        "GIF": ("image/gif", ".gif"),
+        "WEBP": ("image/webp", ".webp"),
+    }
+    folder = Path(get_settings().upload_dir) / str(defect.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    count = 0
+    for idx, raw_bytes in enumerate(images, start=1):
+        if len(raw_bytes) > max_bytes:
+            raise HTTPException(422, f"Embedded screenshot {idx} is larger than {rules.get('max_size_mb', 10)} MB.")
+        try:
+            with PILImage.open(BytesIO(raw_bytes)) as pil:
+                fmt = (pil.format or "").upper()
+                if fmt not in fmt_map:
+                    buf = BytesIO()
+                    pil.convert("RGBA").save(buf, format="PNG")
+                    raw_bytes = buf.getvalue()
+                    ctype, ext = "image/png", ".png"
+                else:
+                    ctype, ext = fmt_map[fmt]
+        except Exception:
+            continue
+        if ctype not in allowed:
+            continue
+        path = folder / f"{uuid.uuid4().hex}{ext}"
+        path.write_bytes(raw_bytes)
+        written.append(path)
+        name = f"screenshot_{idx}{ext}"
+        db.add(DefectAttachment(
+            defect_id=defect.id, file_name=name, stored_path=str(path),
+            content_type=ctype, size_bytes=len(raw_bytes), uploaded_by_id=user.id,
+        ))
+        history_service.record(db, defect, user, "ATTACHMENT_ADDED", "Screenshot", None, name)
+        count += 1
+    return count
 
 
 def import_defects(db: Session, user: User, content: bytes, project_id: int | None = None) -> dict:
     selected_project = get_import_project(db, user, project_id) if project_id is not None else None
     try:
-        wb = load_workbook(BytesIO(content), read_only=True, data_only=True)
+        wb = load_workbook(BytesIO(content), read_only=False, data_only=True)
     except Exception:
         raise HTTPException(422, "This file isn't a readable .xlsx workbook.")
     ws = wb["Defects"] if "Defects" in wb.sheetnames else wb.worksheets[0]
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
         raise HTTPException(422, "The workbook is empty.")
-    header = [str(h).strip() if h is not None else "" for h in rows[0]]
-    missing = [h for h in IMPORT_HEADERS if h not in header]
-    if missing:
-        raise HTTPException(422, f"Missing columns: {', '.join(missing)}. Download the template to see the expected layout.")
-    idx = {h: header.index(h) for h in IMPORT_HEADERS}
 
+    header = [str(h).strip() if h is not None else "" for h in rows[0]]
+    col_idx: dict[str, int] = {}
+    for field, aliases in IMPORT_ALIASES.items():
+        for alias in aliases:
+            if alias in header:
+                col_idx[field] = header.index(alias)
+                break
+
+    missing = [IMPORT_ALIASES[f][0] for f in REQUIRED_IMPORT_FIELDS if f not in col_idx]
+    if missing:
+        raise HTTPException(422, f"Missing columns: {', '.join(missing)}. Download the template or use an exported Defects sheet.")
+
+    images_by_row = _image_row_map(ws)
     projects = {p.code.upper(): p for p in db.scalars(select(Project).where(Project.is_deleted.is_(False))).unique()}
     priorities = {p.name.lower(): p for p in db.scalars(select(Priority).where(Priority.is_active))}
+    statuses_by_name = {s.name.lower(): s for s in db.scalars(select(Status))}
+    statuses_by_code = {s.code.upper(): s for s in statuses_by_name.values()}
+
     errors, payloads = [], []
     for n, raw in enumerate(rows[1:], start=2):
-        val = lambda h: (str(raw[idx[h]]).strip() if idx[h] < len(raw) and raw[idx[h]] is not None else "")
-        if not any(val(h) for h in IMPORT_HEADERS):
+        val = lambda f: (str(raw[col_idx[f]]).strip() if f in col_idx and col_idx[f] < len(raw) and raw[col_idx[f]] is not None else "")
+        if not any(val(f) for f in col_idx):
             continue
         row_err = []
-        raw_code = val("Project Code").upper()
+        raw_code = val("project").upper()
         if selected_project is not None:
             if raw_code and raw_code != selected_project.code.upper():
-                row_err.append(f"project code '{val('Project Code')}' does not match selected project '{selected_project.code}'")
+                row_err.append(f"project '{val('project')}' does not match selected project '{selected_project.code}'")
             project = selected_project
         else:
             project = projects.get(raw_code)
             if not project:
-                row_err.append(f"unknown project code '{val('Project Code')}'")
-        priority = priorities.get(val("Priority").lower())
+                row_err.append(f"unknown project '{val('project')}'")
+
+        priority = priorities.get(val("priority").lower())
         if not priority:
-            row_err.append(f"unknown priority '{val('Priority')}'")
+            row_err.append(f"unknown priority '{val('priority')}'")
+
+        target_status = None
+        raw_status = val("status")
+        if raw_status:
+            target_status = statuses_by_name.get(raw_status.lower()) or statuses_by_code.get(raw_status.upper())
+            if not target_status:
+                row_err.append(f"unknown status '{raw_status}'")
+
         if row_err:
             errors.append({"row": n, "errors": row_err})
             continue
+
+        desc = val("description") or val("summary")
         try:
-            payloads.append((n, DefectCreate(
-                project_id=project.id, module_name=val("Module") or None, summary=val("Summary"), description=val("Description"),
-                priority_id=priority.id, environment=val("Environment"),
-                application_url=val("Application URL") or None,
-                developer_name=val("Developer Name") or None, tester_name=val("Tester Name") or None)))
+            payloads.append((n, target_status, DefectCreate(
+                project_id=project.id,
+                module_name=val("module") or None,
+                summary=val("summary"),
+                description=desc,
+                priority_id=priority.id,
+                environment=val("environment"),
+                application_url=val("application_url") or None,
+                developer_name=val("developer") or None,
+                tester_name=val("tester") or None,
+            )))
         except Exception as exc:
             errors.append({"row": n, "errors": [str(e.get("msg", e)) for e in getattr(exc, "errors", lambda: [exc])()]})
 
@@ -251,15 +363,36 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
         raise HTTPException(422, "No defect rows found below the header.")
 
     created = []
+    written_files: list[Path] = []
+    screenshots_imported = 0
+    att_rules = get_setting(db, "attachments")
     if not errors:
-        for n, body in payloads:
+        for n, target_status, body in payloads:
             try:
-                created.append(defect_service.create_defect(db, user, body, commit=False))
+                d = defect_service.create_defect(db, user, body, commit=False)
+                if target_status is not None and target_status.id != d.status_id:
+                    d.status_id = target_status.id
+                    ts = datetime.now(timezone.utc)
+                    if target_status.code == "READY_FOR_RETEST":
+                        d.fixed_at = ts
+                    elif target_status.is_closed:
+                        d.closed_at = ts
+                screenshots_imported += _save_imported_images(
+                    db, user, d, images_by_row.get(n, []), att_rules, written_files
+                )
+                created.append(d)
             except HTTPException as exc:
                 detail = exc.detail if isinstance(exc.detail, str) else "; ".join(d["msg"] for d in exc.detail)
                 errors.append({"row": n, "errors": [detail]})
     if errors:
         db.rollback()
+        for p in written_files:
+            p.unlink(missing_ok=True)
         return {"created": 0, "errors": errors}
     db.commit()
-    return {"created": len(created), "codes": [d.defect_code for d in created], "errors": []}
+    return {
+        "created": len(created),
+        "codes": [d.defect_code for d in created],
+        "screenshots_imported": screenshots_imported,
+        "errors": [],
+    }
