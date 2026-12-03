@@ -148,9 +148,9 @@ def update_row(
     row_id: int,
     payload: RowDataPayload,
     db: Session = Depends(get_db),
-    _: User = Depends(_require_non_developer),
+    current_user: User = Depends(_require_non_developer),
 ):
-    return test_case_service.update_sheet_row(db, row_id, payload.data)
+    return test_case_service.update_sheet_row(db, row_id, payload.data, user=current_user)
 
 
 @router.delete("/rows/{row_id}")

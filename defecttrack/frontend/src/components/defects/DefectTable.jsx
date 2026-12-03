@@ -54,7 +54,14 @@ export default function DefectTable({
                 />
               </td>
             )}
-            <td className="whitespace-nowrap px-4 py-3 font-medium text-ink">{d.defect_code}</td>
+            <td className="whitespace-nowrap px-4 py-3 font-medium text-ink">
+              {d.defect_code}
+              {d.is_new && (
+                <span className="ml-1.5 inline-flex items-center rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                  New
+                </span>
+              )}
+            </td>
             {showProject && <td className="px-4 py-3">{d.project.name}</td>}
             <td className="px-4 py-3 text-muted">{d.module_name || "—"}</td>
             <td className="px-4 py-3"><span className="line-clamp-2">{d.summary}</span></td>

@@ -78,3 +78,13 @@ def mark_read(db: Session, user: User, notification_id: int) -> None:
 def mark_all_read(db: Session, user: User) -> None:
     db.execute(update(Notification).where(Notification.user_id == user.id).values(is_read=True))
     db.commit()
+
+
+def mark_defect_read(db: Session, user: User, defect_id: int) -> None:
+    res = db.execute(
+        update(Notification)
+        .where(Notification.user_id == user.id, Notification.defect_id == defect_id, Notification.is_read.is_(False))
+        .values(is_read=True)
+    )
+    if res.rowcount:
+        db.commit()

@@ -582,7 +582,7 @@ def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str,
     }
 
 
-def update_sheet_row(db: Session, row_id: int, data: dict[str, Any]) -> dict[str, Any]:
+def update_sheet_row(db: Session, row_id: int, data: dict[str, Any], user: User | None = None) -> dict[str, Any]:
     row = db.get(TestCaseRow, row_id)
     if not row:
         raise HTTPException(404, "Test case row not found.")
@@ -611,6 +611,14 @@ def update_sheet_row(db: Session, row_id: int, data: dict[str, Any]) -> dict[str
             if sev_val:
                 d.severity = sev_val.capitalize()
             d.updated_at = datetime.now(timezone.utc)
+            if d.assigned_developer:
+                actor_name = user.full_name if user else "Tester"
+                notification_service.notify(
+                    db, [d.assigned_developer], "defect_assigned",
+                    f"{d.defect_code} updated",
+                    f"{actor_name} updated {d.defect_code}: {d.summary}",
+                    d, exclude=user,
+                )
     db.commit()
     db.refresh(row)
     return {

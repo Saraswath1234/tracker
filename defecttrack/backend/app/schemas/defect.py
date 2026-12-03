@@ -127,6 +127,7 @@ class DefectListItem(ORMModel):
     fixed_at: datetime | None
     age_days: int = 0
     sla_breached: bool = False
+    is_new: bool = False
 
 
 class DefectPage(BaseModel):

@@ -14,7 +14,7 @@ from app.schemas.defect import (
     PendingRetestItem, RetestIn, TransitionIn,
 )
 from app.services import defect_service as svc
-from app.services import excel_service
+from app.services import excel_service, notification_service
 from app.utilities.permissions import DEFECTS_CREATE, DEFECTS_RETEST
 
 router = APIRouter(prefix="/api", tags=["defects"])
@@ -89,7 +89,9 @@ def tester_names(db: Session = Depends(get_db), _: User = Depends(get_current_us
 
 @router.get("/defects/by-code/{code}", response_model=DefectDetail)
 def by_code(code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return svc.detail(db, user, svc.get_by_code(db, user, code))
+    d = svc.get_by_code(db, user, code)
+    notification_service.mark_defect_read(db, user, d.id)
+    return svc.detail(db, user, d)
 
 
 @router.post("/defects", response_model=DefectDetail, status_code=201)
@@ -99,7 +101,9 @@ def create(body: DefectCreate, db: Session = Depends(get_db), user: User = Depen
 
 @router.get("/defects/{defect_id}", response_model=DefectDetail)
 def get(defect_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return svc.detail(db, user, svc.get_defect(db, user, defect_id))
+    d = svc.get_defect(db, user, defect_id)
+    notification_service.mark_defect_read(db, user, d.id)
+    return svc.detail(db, user, d)
 
 
 @router.patch("/defects/{defect_id}", response_model=DefectDetail)

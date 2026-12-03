@@ -252,6 +252,7 @@ def update_defect(db: Session, user: User, defect_id: int, body: DefectUpdate) -
     if content and not _can_edit(db, user, d):
         raise HTTPException(403, "You can't edit this defect.")
 
+    changed_content = False
     for f in content & set(CONTENT_FIELDS):
         new = getattr(body, f)
         if f in REQUIRED_ON_CREATE and not new:
@@ -264,11 +265,13 @@ def update_defect(db: Session, user: User, defect_id: int, body: DefectUpdate) -
         if new != old:
             setattr(d, f, new)
             history_service.record(db, d, user, "FIELD_UPDATED", CONTENT_FIELDS[f], old, new)
+            changed_content = True
 
     if "priority_id" in content and body.priority_id and body.priority_id != d.priority_id:
         p = _validate_priority(db, body.priority_id)
         history_service.record(db, d, user, "PRIORITY_CHANGED", "Priority", d.priority.name, p.name)
         d.priority_id = p.id
+        changed_content = True
 
     recipients = []
     if "developer_name" in fields and (body.developer_name or None) != d.developer_name:
@@ -292,8 +295,13 @@ def update_defect(db: Session, user: User, defect_id: int, body: DefectUpdate) -
         recipients.append(tester)
 
     db.flush()
-    notification_service.notify(db, recipients, "defect_assigned", f"{d.defect_code} assigned to you",
-                                f"{user.full_name} assigned you {d.defect_code}: {d.summary}", d, exclude=user)
+    if recipients:
+        notification_service.notify(db, recipients, "defect_assigned", f"{d.defect_code} assigned to you",
+                                    f"{user.full_name} assigned you {d.defect_code}: {d.summary}", d, exclude=user)
+    elif changed_content:
+        dev_targets = [d.assigned_developer] if d.assigned_developer else _developer_recipients(db, d)
+        notification_service.notify(db, dev_targets, "defect_assigned", f"{d.defect_code} updated",
+                                    f"{user.full_name} updated {d.defect_code}: {d.summary}", d, exclude=user)
     db.commit()
     db.refresh(d)
     return d
@@ -554,7 +562,18 @@ def list_defects(db: Session, user: User, f: dict, sort: str, order: str, page: 
     col = SORTS.get(sort, Defect.updated_at)
     direction = asc if order == "asc" else desc
     stmt = stmt.order_by(direction(col).nulls_last(), direction(Defect.id)).offset((page - 1) * page_size).limit(page_size)
-    items = [to_list_item(d) for d in db.scalars(stmt).unique()]
+    rows = list(db.scalars(stmt).unique())
+    unread_ids = set()
+    if rows:
+        from app.models import Notification
+        unread_ids = set(db.scalars(
+            select(Notification.defect_id).where(
+                Notification.user_id == user.id,
+                Notification.is_read.is_(False),
+                Notification.defect_id.in_([d.id for d in rows]),
+            )
+        ))
+    items = [to_list_item(d, is_new=(d.id in unread_ids)) for d in rows]
     return items, total or 0
 
 

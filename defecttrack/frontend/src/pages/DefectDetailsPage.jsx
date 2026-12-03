@@ -1,5 +1,5 @@
 import { Check, CheckCircle2, ExternalLink, Pencil, Send, Trash2, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AttachmentGallery, ScreenshotPicker } from "../components/defects/Screenshots";
 import { DELETE_DEFECT_MESSAGE } from "../components/defects/DefectTable";
@@ -43,6 +43,9 @@ export default function DefectDetailsPage() {
   const toast = useToast();
   const { user } = useAuth();
   const { data: d, loading, error, setData, reload } = useAsync(() => defectService.get(id), [id]);
+  useEffect(() => {
+    if (d?.id) window.dispatchEvent(new Event("defecttrack:changed"));
+  }, [d?.id]);
   const [dialog, setDialog] = useState(null);
   const [comment, setComment] = useState("");
   const [posting, setPosting] = useState(false);
