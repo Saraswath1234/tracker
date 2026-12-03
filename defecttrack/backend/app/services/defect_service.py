@@ -25,7 +25,7 @@ from app.utilities import permissions as P
 
 CONTENT_FIELDS = {
     "module_name": "Module", "summary": "Summary", "description": "Description", "environment": "Environment",
-    "application_url": "Application URL",
+    "application_url": "Application URL", "severity": "Severity",
 }
 
 

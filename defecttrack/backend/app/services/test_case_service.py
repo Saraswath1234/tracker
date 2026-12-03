@@ -587,13 +587,32 @@ def update_sheet_row(db: Session, row_id: int, data: dict[str, Any]) -> dict[str
     if not row:
         raise HTTPException(404, "Test case row not found.")
     row.data_json = data
-    db.commit()
-    db.refresh(row)
     linked_defect_code = None
     if row.linked_defect_id:
         d = db.get(Defect, row.linked_defect_id)
-        if d:
+        if d and not d.is_deleted:
             linked_defect_code = d.defect_code
+            mod = _find_col_value(data, "module", "module name")
+            if mod:
+                d.module_name = mod
+            summary_src = (
+                (row.comments or "").strip()
+                or _find_col_value(data, "comments", "comment", "remarks")
+                or _find_col_value(data, "test scenario", "scenario", "title", "summary")
+            )
+            if summary_src:
+                d.summary = summary_src[:250]
+            prio_val = _find_col_value(data, "priority")
+            if prio_val:
+                prio = db.scalar(select(Priority).where(func.lower(Priority.name) == prio_val.lower()))
+                if prio:
+                    d.priority_id = prio.id
+            sev_val = _find_col_value(data, "severity")
+            if sev_val:
+                d.severity = sev_val.capitalize()
+            d.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
     return {
         "id": row.id,
         "sheet_id": row.sheet_id,

@@ -112,6 +112,18 @@ export default function DefectsPage() {
     [query, Boolean(selectedProject)],
   );
 
+  useEffect(() => {
+    const refresh = () => reload({ quiet: true });
+    const t = setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("defecttrack:changed", refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("defecttrack:changed", refresh);
+    };
+  }, [reload]);
+
   const activeFilters = FILTER_KEYS.filter((k) => k !== "project_id" && f[k]).length;
   const canCreate = hasPermission("defects.create");
   const canDelete = hasPermission("records.delete");
