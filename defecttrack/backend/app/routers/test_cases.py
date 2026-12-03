@@ -24,13 +24,13 @@ def _require_non_developer(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-router = APIRouter(prefix="/api/test-cases", tags=["test-cases"], dependencies=[Depends(_require_non_developer)])
+router = APIRouter(prefix="/api/test-cases", tags=["test-cases"])
 
 
 @router.post("/preview", response_model=WorkbookPreviewResponse)
 async def preview_workbook(
     file: UploadFile = File(...),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(400, "Please upload a valid .xlsx or .xlsm Excel file.")
@@ -45,7 +45,7 @@ async def import_workbook(
     project_id: Optional[int] = Form(default=None),
     reimport_mode: str = Form(default="new_version"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(_require_non_developer),
 ):
     if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(400, "Please upload a valid .xlsx or .xlsm Excel file.")
@@ -81,7 +81,7 @@ def get_metrics(
 def list_imported_sheets(
     project_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     return test_case_service.list_sheets(db, project_id=project_id)
 
@@ -90,7 +90,7 @@ def list_imported_sheets(
 def delete_project_test_cases(
     project_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     test_case_service.delete_project_test_cases(db, project_id)
     return {"deleted": True}
@@ -100,7 +100,7 @@ def delete_project_test_cases(
 def get_imported_sheet(
     sheet_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     return test_case_service.get_sheet_detail(db, sheet_id)
 
@@ -110,7 +110,7 @@ def update_sheet_mapping(
     sheet_id: int,
     payload: FieldMappingUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     return test_case_service.update_field_mapping(db, sheet_id, payload.model_dump())
 
@@ -120,7 +120,7 @@ def execute_row(
     row_id: int,
     payload: ExecuteRowRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(_require_non_developer),
 ):
     return test_case_service.execute_test_case_row(
         db,
@@ -138,7 +138,7 @@ def add_row(
     sheet_id: int,
     payload: RowDataPayload,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     return test_case_service.add_sheet_row(db, sheet_id, payload.data)
 
@@ -148,7 +148,7 @@ def update_row(
     row_id: int,
     payload: RowDataPayload,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     return test_case_service.update_sheet_row(db, row_id, payload.data)
 
@@ -157,7 +157,7 @@ def update_row(
 def delete_row(
     row_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(_require_non_developer),
 ):
     test_case_service.delete_sheet_row(db, row_id)
     return {"deleted": True}
