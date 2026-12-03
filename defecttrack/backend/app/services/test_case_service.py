@@ -13,6 +13,7 @@ from app.models.lookup import Priority, Status
 from app.models.project import Project, ProjectMember
 from app.models.test_case import TestCaseRow, TestCaseSheet, TestCaseWorkbook
 from app.models.user import Role, User
+from app.services import history_service, notification_service
 from app.services.defect_service import next_defect_code
 
 
@@ -120,6 +121,13 @@ def _create_defect_for_row(
     db.add(defect)
     db.flush()
     row.linked_defect_id = defect.id
+    history_service.record(db, defect, user, "CREATED", note=defect.summary)
+    if dev:
+        history_service.record(db, defect, user, "ASSIGNMENT_CHANGED", "Developer", None, dev.full_name)
+    msg = f"{user.full_name} logged {defect_code} in {project.code} ({priority.name}): {summary}"
+    notification_service.notify(db, [dev] if dev else [], "defect_assigned", f"{defect_code} assigned to you", msg, defect, exclude=user)
+    leads = list(db.scalars(select(User).join(Role).where(Role.code.in_(("TEST_LEAD", "ADMIN")), User.is_active)).unique())
+    notification_service.notify(db, [u for u in leads if u != dev], "defect_created", f"New defect {defect_code}", msg, defect, exclude=user)
     return defect_code
 
 
