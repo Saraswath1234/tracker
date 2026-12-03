@@ -68,8 +68,10 @@ export default function App() {
         <Route element={<RequirePermission permission="settings.manage" />}>
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
-        <Route path="/test-cases" element={<TestCasesPage />} />
-        <Route path="/test-cases/*" element={<Navigate to="/test-cases" replace />} />
+        <Route element={<RequirePermission permission="defects.retest" roles={["ADMIN", "TEST_LEAD", "TESTER"]} />}>
+          <Route path="/test-cases" element={<TestCasesPage />} />
+          <Route path="/test-cases/*" element={<Navigate to="/test-cases" replace />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -8,7 +8,7 @@ export const NAV_ITEMS = [
   { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/defects", label: "Defect Management", icon: Bug },
   { to: "/pending-retest", label: "Pending Retest", icon: ClipboardCheck, permission: "defects.retest" },
-  { to: "/test-cases", label: "Test Cases", icon: FolderCheck },
+  { to: "/test-cases", label: "Test Cases", icon: FolderCheck, permission: "defects.retest", roles: ["ADMIN", "TEST_LEAD", "TESTER"] },
   { to: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
   { to: "/team", label: "Team Members", icon: Users, permission: "team.view", roles: ["ADMIN"] },
   { to: "/activity", label: "Activity History", icon: Activity, permission: "activity.view" },

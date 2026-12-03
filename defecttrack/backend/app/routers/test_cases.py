@@ -18,7 +18,13 @@ from app.schemas.test_case import (
 )
 from app.services import test_case_service
 
-router = APIRouter(prefix="/api/test-cases", tags=["test-cases"])
+def _require_non_developer(user: User = Depends(get_current_user)) -> User:
+    if not user.is_admin and user.role and user.role.code == "DEVELOPER":
+        raise HTTPException(403, "Developers do not have access to Test Cases.")
+    return user
+
+
+router = APIRouter(prefix="/api/test-cases", tags=["test-cases"], dependencies=[Depends(_require_non_developer)])
 
 
 @router.post("/preview", response_model=WorkbookPreviewResponse)
