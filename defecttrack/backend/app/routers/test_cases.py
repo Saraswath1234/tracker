@@ -1,0 +1,157 @@
+import json
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.middleware.auth import get_current_user
+from app.models.user import User
+from app.schemas.test_case import (
+    ExecuteRowRequest,
+    FieldMappingUpdate,
+    RowDataPayload,
+    SheetDetailResponse,
+    SheetSummaryOut,
+    TestCaseRowOut,
+    WorkbookPreviewResponse,
+)
+from app.services import test_case_service
+
+router = APIRouter(prefix="/api/test-cases", tags=["test-cases"])
+
+
+@router.post("/preview", response_model=WorkbookPreviewResponse)
+async def preview_workbook(
+    file: UploadFile = File(...),
+    _: User = Depends(get_current_user),
+):
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Please upload a valid .xlsx or .xlsm Excel file.")
+    content = await file.read()
+    return test_case_service.parse_workbook_preview(content, file.filename)
+
+
+@router.post("/import", response_model=list[SheetSummaryOut])
+async def import_workbook(
+    file: UploadFile = File(...),
+    selected_sheets: str = Form(...),
+    project_id: Optional[int] = Form(default=None),
+    reimport_mode: str = Form(default="new_version"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Please upload a valid .xlsx or .xlsm Excel file.")
+    try:
+        sheet_list = json.loads(selected_sheets)
+        if not isinstance(sheet_list, list):
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(400, "selected_sheets must be a JSON array of sheet names.") from exc
+
+    content = await file.read()
+    return test_case_service.import_selected_sheets(
+        db,
+        file_bytes=content,
+        filename=file.filename,
+        selected_sheets=sheet_list,
+        user=current_user,
+        project_id=project_id,
+        reimport_mode=reimport_mode,
+    )
+
+
+@router.get("/metrics")
+def get_metrics(
+    project_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return test_case_service.get_test_case_metrics(db, project_id=project_id)
+
+
+@router.get("/sheets", response_model=list[SheetSummaryOut])
+def list_imported_sheets(
+    project_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return test_case_service.list_sheets(db, project_id=project_id)
+
+
+@router.delete("/projects/{project_id}")
+def delete_project_test_cases(
+    project_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    test_case_service.delete_project_test_cases(db, project_id)
+    return {"deleted": True}
+
+
+@router.get("/sheets/{sheet_id}", response_model=SheetDetailResponse)
+def get_imported_sheet(
+    sheet_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return test_case_service.get_sheet_detail(db, sheet_id)
+
+
+@router.put("/sheets/{sheet_id}/mapping", response_model=SheetSummaryOut)
+def update_sheet_mapping(
+    sheet_id: int,
+    payload: FieldMappingUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return test_case_service.update_field_mapping(db, sheet_id, payload.model_dump())
+
+
+@router.post("/rows/{row_id}/execute", response_model=TestCaseRowOut)
+def execute_row(
+    row_id: int,
+    payload: ExecuteRowRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return test_case_service.execute_test_case_row(
+        db,
+        row_id=row_id,
+        execution_status=payload.execution_status,
+        actual_result=payload.actual_result,
+        comments=payload.comments,
+        user=current_user,
+        fallback_project_id=payload.project_id,
+    )
+
+
+@router.post("/sheets/{sheet_id}/rows", response_model=TestCaseRowOut)
+def add_row(
+    sheet_id: int,
+    payload: RowDataPayload,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return test_case_service.add_sheet_row(db, sheet_id, payload.data)
+
+
+@router.put("/rows/{row_id}", response_model=TestCaseRowOut)
+def update_row(
+    row_id: int,
+    payload: RowDataPayload,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return test_case_service.update_sheet_row(db, row_id, payload.data)
+
+
+@router.delete("/rows/{row_id}")
+def delete_row(
+    row_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    test_case_service.delete_sheet_row(db, row_id)
+    return {"deleted": True}

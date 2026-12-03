@@ -22,6 +22,7 @@ class DefectBase(BaseModel):
     environment: str | None = Field(default=None, max_length=120)
     application_url: str | None = Field(default=None, max_length=500)
     priority_id: int | None = None
+    severity: str | None = Field(default="Medium", max_length=32)
 
     _strip = field_validator(
         "module_name", "developer_name", "tester_name", "summary", "description",
@@ -117,6 +118,7 @@ class DefectListItem(ORMModel):
     tester_name: str | None
     summary: str
     priority: ColorRef
+    severity: str | None = "Medium"
     status: StatusRef
     assigned_developer: UserRef | None
     assigned_tester: UserRef | None
@@ -223,3 +225,4 @@ class TesterOption(BaseModel):
 class PendingRetestItem(DefectListItem):
     previous_failures: int = 0
     last_retest_result: str | None = None
+    developer_comment: str | None = None

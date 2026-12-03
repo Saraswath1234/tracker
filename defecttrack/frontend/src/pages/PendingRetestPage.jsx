@@ -41,7 +41,7 @@ export default function PendingRetestPage() {
         ) : (
           <TableShell>
             <thead className={theadClass}>
-              <tr><Th>Defect ID</Th><Th>Project</Th><Th className="min-w-[220px]">Summary</Th><Th>Priority</Th><Th>Developer</Th><Th>Fixed</Th><Th>Retest status</Th><Th className="text-right">Actions</Th></tr>
+              <tr><Th>Defect ID</Th><Th>Project</Th><Th className="min-w-[220px]">Summary</Th><Th>Priority</Th><Th>Developer</Th><Th>Fixed</Th><Th>Retest status</Th><Th className="min-w-[180px]">Developer comment</Th><Th className="text-right">Actions</Th></tr>
             </thead>
             <tbody>
               {data.map((d) => (
@@ -53,10 +53,19 @@ export default function PendingRetestPage() {
                   <td className="whitespace-nowrap px-4 py-3">{d.developer_name || "—"}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-muted" title={fmtDateTime(d.fixed_at)}>{d.fixed_at ? timeAgo(d.fixed_at) : "—"}</td>
                   <td className={`whitespace-nowrap px-4 py-3 text-xs ${d.previous_failures ? "text-danger-600" : "text-muted"}`}>{retestLabel(d)}</td>
+                  <td className="px-4 py-3 text-sm text-ink">{d.developer_comment || <span className="text-muted">—</span>}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
                       <Button variant="danger" className="px-2.5 py-1.5" icon={XCircle} onClick={() => setDialog({ d, result: "FAIL" })}>Open</Button>
-                      <Button variant="secondary" className="border-brand-600/40 px-2.5 py-1.5 text-brand-700 hover:bg-brand-50" icon={Check} onClick={() => setDialog({ d, result: "ACCEPT" })}>Accept</Button>
+                      <Button variant="secondary" className="border-brand-600/40 px-2.5 py-1.5 text-brand-700 hover:bg-brand-50" icon={Check} onClick={async () => {
+                        try {
+                          await defectService.retest(d.id, "ACCEPT", "Accepted");
+                          toast.success(`${d.defect_code} moved to Accepted.`);
+                          reload();
+                        } catch (err) {
+                          toast.error(err.message);
+                        }
+                      }}>Accept</Button>
                       <Button className="bg-success-600 px-2.5 py-1.5 hover:bg-success-600/90" icon={CheckCircle2} onClick={() => setDialog({ d, result: "PASS" })}>Closed</Button>
                     </div>
                   </td>

@@ -15,6 +15,7 @@ import ProjectsPage from "./pages/ProjectsPage";
 import ReportsPage from "./pages/ReportsPage";
 import SettingsPage from "./pages/SettingsPage";
 import TeamPage from "./pages/TeamPage";
+import TestCasesPage from "./pages/TestCasesPage";
 import { ForbiddenPage, NotFoundPage } from "./pages/SystemPages";
 
 function RequireAuth() {
@@ -67,6 +68,8 @@ export default function App() {
         <Route element={<RequirePermission permission="settings.manage" />}>
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
+        <Route path="/test-cases" element={<TestCasesPage />} />
+        <Route path="/test-cases/*" element={<Navigate to="/test-cases" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

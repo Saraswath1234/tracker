@@ -1,0 +1,612 @@
+from datetime import date, datetime, timezone
+from io import BytesIO
+from typing import Any, Optional
+
+from fastapi import HTTPException
+from openpyxl import load_workbook
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
+
+from app.models.defect import Defect
+from app.models.lookup import Priority, Status
+from app.models.project import Project, ProjectMember
+from app.models.test_case import TestCaseRow, TestCaseSheet, TestCaseWorkbook
+from app.models.user import Role, User
+from app.services.defect_service import next_defect_code
+
+
+def _find_col_value(data: dict[str, Any], *candidates: str) -> str:
+    """Case-insensitive lookup of a column value by candidate header names."""
+    normalized = {k.strip().lower(): v for k, v in data.items() if k}
+    for cand in candidates:
+        val = normalized.get(cand.lower())
+        if val is not None and str(val).strip() != "":
+            return str(val).strip()
+    return ""
+
+
+def _infer_execution_status(data: dict[str, Any]) -> str:
+    """
+    If Status is 'Executed', check Actual Result for 'Pass' or 'Fail'.
+    Otherwise return 'Not Run'.
+    """
+    status_val = _find_col_value(data, "status", "execution status").lower()
+    if status_val == "executed":
+        actual_val = _find_col_value(data, "actual result", "actual_result", "result").lower()
+        if actual_val in ("pass", "passed"):
+            return "Pass"
+        if actual_val in ("fail", "failed"):
+            return "Fail"
+    return "Not Run"
+
+
+def _create_defect_for_row(
+    db: Session,
+    *,
+    sheet: Optional[TestCaseSheet],
+    row: TestCaseRow,
+    user: User,
+    actual_result: Optional[str] = None,
+    comments: Optional[str] = None,
+    fallback_project_id: Optional[int] = None,
+) -> Optional[str]:
+    """Create a linked Defect for a failed Test Case row if one doesn't already exist."""
+    if row.linked_defect_id is not None:
+        d = db.get(Defect, row.linked_defect_id)
+        return d.defect_code if d else None
+
+    target_project_id = (sheet.project_id if sheet else None) or fallback_project_id
+    if not target_project_id:
+        target_project_id = db.scalar(select(Project.id).order_by(Project.id.asc()))
+    if not target_project_id:
+        return None
+
+    project = db.get(Project, target_project_id)
+    open_status = db.scalar(select(Status).where(Status.name == "Open"))
+    if not project or not open_status:
+        return None
+
+    data = row.data_json or {}
+
+    # Priority: match Excel 'Priority' column if present, else Medium
+    prio_name = _find_col_value(data, "priority")
+    priority = None
+    if prio_name:
+        priority = db.scalar(select(Priority).where(func.lower(Priority.name) == prio_name.lower()))
+    if not priority:
+        priority = db.scalar(select(Priority).where(Priority.name == "Medium")) or db.scalar(select(Priority))
+    if not priority:
+        return None
+
+    # Severity: match Excel 'Severity' column if present, else Medium
+    sev_val = _find_col_value(data, "severity")
+    severity = sev_val.capitalize() if sev_val.lower() in ("critical", "high", "medium", "low") else "Medium"
+
+    # Module: match Excel 'Module' column if present
+    module_name = _find_col_value(data, "module", "module name") or None
+
+    # Summary: use Comments column (or modal comments) first, fallback to Test Scenario / first non-empty cell
+    comment_text = (comments or "").strip() or _find_col_value(data, "comments", "comment", "remarks")
+    summary_source = comment_text or _find_col_value(data, "test scenario", "scenario", "title", "summary")
+    if not summary_source:
+        summary_source = next((str(v).strip() for v in data.values() if v is not None and str(v).strip() != ""), f"Row {row.row_index}")
+    summary = summary_source[:250]
+
+    defect_code = next_defect_code(db, project.id)
+
+    dev = db.scalar(
+        select(User)
+        .join(ProjectMember, ProjectMember.user_id == User.id)
+        .join(Role, Role.id == User.role_id)
+        .where(ProjectMember.project_id == project.id, Role.code == "DEVELOPER")
+        .order_by(User.id.asc())
+    )
+
+    defect = Defect(
+        defect_code=defect_code,
+        project_id=project.id,
+        module_name=module_name,
+        summary=summary,
+        description=None,
+        status_id=open_status.id,
+        priority_id=priority.id,
+        severity=severity,
+        created_by_id=user.id,
+        assigned_developer_id=dev.id if dev else None,
+        developer_name=dev.full_name if dev else None,
+        tester_name=user.full_name,
+    )
+    db.add(defect)
+    db.flush()
+    row.linked_defect_id = defect.id
+    return defect_code
+
+
+def _serialize_cell(value: Any) -> Any:
+    """Convert an openpyxl cell value into a JSON-safe representation while preserving content."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ", timespec="seconds")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, (bool, int, float)):
+        return value
+    return str(value)
+
+
+def _extract_sheet_data(ws) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Dynamically extract columns and rows from any worksheet without assuming
+    fixed headers, column names, or template structure.
+    """
+    all_rows = list(ws.iter_rows(values_only=True))
+    # Find the first non-empty row to use as column headers
+    header_idx = None
+    for idx, row in enumerate(all_rows):
+        if any(cell is not None and str(cell).strip() != "" for cell in row):
+            header_idx = idx
+            break
+
+    if header_idx is None:
+        return [], []
+
+    raw_headers = list(all_rows[header_idx])
+    # Trim trailing completely empty columns
+    while raw_headers and (raw_headers[-1] is None or str(raw_headers[-1]).strip() == ""):
+        raw_headers.pop()
+
+    if not raw_headers:
+        return [], []
+
+    columns: list[dict[str, Any]] = []
+    seen_keys: dict[str, int] = {}
+    for order, h in enumerate(raw_headers):
+        label = str(h).strip() if h is not None and str(h).strip() != "" else f"Column {order + 1}"
+        base_key = label
+        count = seen_keys.get(base_key, 0) + 1
+        seen_keys[base_key] = count
+        key = base_key if count == 1 else f"{base_key}_{count}"
+        columns.append({"key": key, "label": label, "order": order})
+
+    data_rows: list[dict[str, Any]] = []
+    num_cols = len(columns)
+    for raw_row in all_rows[header_idx + 1:]:
+        # Skip completely blank rows
+        if not any(cell is not None and str(cell).strip() != "" for cell in raw_row[:num_cols]):
+            continue
+        row_dict: dict[str, Any] = {}
+        for i, col in enumerate(columns):
+            val = raw_row[i] if i < len(raw_row) else None
+            row_dict[col["key"]] = _serialize_cell(val)
+        data_rows.append(row_dict)
+
+    return columns, data_rows
+
+
+def parse_workbook_preview(file_bytes: bytes, filename: str) -> dict[str, Any]:
+    """Read all worksheets dynamically and return metadata + first 10 rows per sheet."""
+    try:
+        wb = load_workbook(filename=BytesIO(file_bytes), data_only=True, read_only=True)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not read Excel file: {exc}") from exc
+
+    sheets_out: list[dict[str, Any]] = []
+    try:
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            columns, rows = _extract_sheet_data(ws)
+            sheets_out.append({
+                "sheet_name": sheet_name,
+                "columns": columns,
+                "total_rows": len(rows),
+                "preview_rows": rows[:10],
+            })
+    finally:
+        wb.close()
+
+    return {
+        "filename": filename,
+        "file_size": len(file_bytes),
+        "sheets": sheets_out,
+    }
+
+
+def import_selected_sheets(
+    db: Session,
+    *,
+    file_bytes: bytes,
+    filename: str,
+    selected_sheets: list[str],
+    user: User,
+    project_id: Optional[int] = None,
+    reimport_mode: str = "new_version",
+) -> list[dict[str, Any]]:
+    """Import only the user-selected sheets, preserving original names, columns, and rows."""
+    if not selected_sheets:
+        raise HTTPException(400, "Please select at least one sheet to import.")
+
+    try:
+        wb = load_workbook(filename=BytesIO(file_bytes), data_only=True, read_only=True)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not read Excel file: {exc}") from exc
+
+    workbook_record = TestCaseWorkbook(
+        project_id=project_id,
+        filename=filename,
+        file_size=len(file_bytes),
+        uploaded_by=user.id,
+        version=1,
+    )
+    db.add(workbook_record)
+    db.flush()
+
+    imported: list[dict[str, Any]] = []
+    try:
+        available = set(wb.sheetnames)
+        for sheet_name in selected_sheets:
+            if sheet_name not in available:
+                continue
+            ws = wb[sheet_name]
+            columns, rows = _extract_sheet_data(ws)
+
+            existing_latest = db.scalar(
+                select(TestCaseSheet)
+                .where(TestCaseSheet.sheet_name == sheet_name, TestCaseSheet.project_id == project_id)
+                .order_by(TestCaseSheet.version.desc())
+            )
+
+            if reimport_mode == "update_existing" and existing_latest is not None:
+                existing_latest.workbook_id = workbook_record.id
+                existing_latest.columns_json = columns
+                existing_latest.row_count = len(rows)
+
+                existing_rows_by_idx = {
+                    r.row_index: r
+                    for r in db.scalars(select(TestCaseRow).where(TestCaseRow.sheet_id == existing_latest.id)).all()
+                }
+                for idx, row_data in enumerate(rows, start=1):
+                    inferred_status = _infer_execution_status(row_data)
+                    if idx in existing_rows_by_idx:
+                        r = existing_rows_by_idx[idx]
+                        r.data_json = row_data
+                        if r.execution_status == "Not Run" and inferred_status != "Not Run":
+                            r.execution_status = inferred_status
+                        if r.execution_status == "Fail" and r.linked_defect_id is None:
+                            _create_defect_for_row(db, sheet=existing_latest, row=r, user=user, fallback_project_id=project_id)
+                    else:
+                        r = TestCaseRow(
+                            sheet_id=existing_latest.id,
+                            row_index=idx,
+                            data_json=row_data,
+                            execution_status=inferred_status,
+                        )
+                        db.add(r)
+                        db.flush()
+                        if inferred_status == "Fail":
+                            _create_defect_for_row(db, sheet=existing_latest, row=r, user=user, fallback_project_id=project_id)
+                db.flush()
+                imported.append(_sheet_to_summary(db, existing_latest, filename))
+            else:
+                next_version = (existing_latest.version + 1) if existing_latest else 1
+                sheet_record = TestCaseSheet(
+                    workbook_id=workbook_record.id,
+                    project_id=project_id,
+                    sheet_name=sheet_name,
+                    columns_json=columns,
+                    row_count=len(rows),
+                    version=next_version,
+                    is_active=True,
+                )
+                db.add(sheet_record)
+                db.flush()
+
+                for idx, row_data in enumerate(rows, start=1):
+                    inferred_status = _infer_execution_status(row_data)
+                    r = TestCaseRow(
+                        sheet_id=sheet_record.id,
+                        row_index=idx,
+                        data_json=row_data,
+                        execution_status=inferred_status,
+                    )
+                    db.add(r)
+                    db.flush()
+                    if inferred_status == "Fail":
+                        _create_defect_for_row(db, sheet=sheet_record, row=r, user=user, fallback_project_id=project_id)
+                db.flush()
+                imported.append(_sheet_to_summary(db, sheet_record, filename))
+    finally:
+        wb.close()
+
+    db.commit()
+    return imported
+
+
+def _sheet_to_summary(db: Session, sheet: TestCaseSheet, workbook_filename: Optional[str] = None) -> dict[str, Any]:
+    counts = dict(
+        db.execute(
+            select(TestCaseRow.execution_status, func.count(TestCaseRow.id))
+            .where(TestCaseRow.sheet_id == sheet.id)
+            .group_by(TestCaseRow.execution_status)
+        ).all()
+    )
+    if workbook_filename is None:
+        wb = db.get(TestCaseWorkbook, sheet.workbook_id)
+        workbook_filename = wb.filename if wb else ""
+
+    return {
+        "id": sheet.id,
+        "workbook_id": sheet.workbook_id,
+        "workbook_filename": workbook_filename,
+        "project_id": sheet.project_id,
+        "sheet_name": sheet.sheet_name,
+        "columns": sheet.columns_json or [],
+        "row_count": sheet.row_count,
+        "version": sheet.version,
+        "is_active": sheet.is_active,
+        "field_mapping": sheet.field_mapping_json,
+        "pass_count": counts.get("Pass", 0),
+        "fail_count": counts.get("Fail", 0),
+        "not_run_count": counts.get("Not Run", 0),
+        "created_at": sheet.created_at,
+    }
+
+
+def list_sheets(db: Session, project_id: Optional[int] = None) -> list[dict[str, Any]]:
+    stmt = select(TestCaseSheet).where(TestCaseSheet.is_active.is_(True))
+    if project_id is not None:
+        stmt = stmt.where(TestCaseSheet.project_id == project_id)
+    sheets = db.scalars(stmt.order_by(TestCaseSheet.created_at.asc(), TestCaseSheet.id.asc())).all()
+    return [_sheet_to_summary(db, s) for s in sheets]
+
+
+def delete_project_test_cases(db: Session, project_id: int) -> None:
+    sheets = db.scalars(select(TestCaseSheet).where(TestCaseSheet.project_id == project_id)).all()
+    for s in sheets:
+        db.delete(s)
+    workbooks = db.scalars(select(TestCaseWorkbook).where(TestCaseWorkbook.project_id == project_id)).all()
+    for wb in workbooks:
+        db.delete(wb)
+    db.commit()
+
+
+def get_test_case_metrics(db: Session, project_id: Optional[int] = None) -> dict[str, Any]:
+    stmt = (
+        select(TestCaseRow)
+        .join(TestCaseSheet, TestCaseSheet.id == TestCaseRow.sheet_id)
+        .where(TestCaseSheet.is_active.is_(True))
+    )
+    if project_id is not None:
+        stmt = stmt.where(TestCaseSheet.project_id == project_id)
+    rows = db.scalars(stmt).all()
+
+    total_tc = len(rows)
+    passed = 0
+    failed = 0
+    executed = 0
+
+    for r in rows:
+        data = r.data_json or {}
+        status_val = _find_col_value(data, "status", "execution status").lower()
+        actual_val = _find_col_value(data, "actual result", "actual_result", "result").lower()
+
+        if status_val == "executed" or r.execution_status in ("Pass", "Fail"):
+            executed += 1
+            if actual_val in ("pass", "passed") or r.execution_status == "Pass":
+                passed += 1
+            elif actual_val in ("fail", "failed") or r.execution_status == "Fail":
+                failed += 1
+
+    defect_stmt = select(func.count(Defect.id)).where(Defect.deleted_at.is_(None))
+    if project_id is not None:
+        defect_stmt = defect_stmt.where(Defect.project_id == project_id)
+    total_defects = db.scalar(defect_stmt) or 0
+
+    edr = round((total_defects / total_tc) * 100, 2) if total_tc > 0 else 0.0
+    ftpr = round(((executed - total_defects) / total_tc) * 100, 2) if total_tc > 0 else 0.0
+
+    return {
+        "total_test_cases": total_tc,
+        "executed_test_cases": executed,
+        "passed_test_cases": passed,
+        "failed_test_cases": failed,
+        "total_defects": total_defects,
+        "edr": edr,
+        "ftpr": ftpr,
+    }
+
+
+def get_sheet_detail(db: Session, sheet_id: int) -> dict[str, Any]:
+    sheet = db.get(TestCaseSheet, sheet_id)
+    if not sheet:
+        raise HTTPException(404, "Test case sheet not found.")
+
+    rows = db.scalars(
+        select(TestCaseRow)
+        .where(TestCaseRow.sheet_id == sheet_id)
+        .order_by(TestCaseRow.row_index.asc())
+    ).all()
+
+    defect_ids = [r.linked_defect_id for r in rows if r.linked_defect_id]
+    defect_codes: dict[int, str] = {}
+    if defect_ids:
+        for d_id, d_code in db.execute(select(Defect.id, Defect.defect_code).where(Defect.id.in_(defect_ids))).all():
+            defect_codes[d_id] = d_code
+
+    rows_out = [
+        {
+            "id": r.id,
+            "sheet_id": r.sheet_id,
+            "row_index": r.row_index,
+            "data": r.data_json or {},
+            "execution_status": r.execution_status,
+            "actual_result": r.actual_result,
+            "comments": r.comments,
+            "executed_by": r.executed_by,
+            "executed_at": r.executed_at,
+            "linked_defect_id": r.linked_defect_id,
+            "linked_defect_code": defect_codes.get(r.linked_defect_id) if r.linked_defect_id else None,
+        }
+        for r in rows
+    ]
+
+    return {
+        "sheet": _sheet_to_summary(db, sheet),
+        "rows": rows_out,
+        "total_rows": len(rows_out),
+    }
+
+
+def update_field_mapping(db: Session, sheet_id: int, mapping: dict[str, Any]) -> dict[str, Any]:
+    sheet = db.get(TestCaseSheet, sheet_id)
+    if not sheet:
+        raise HTTPException(404, "Test case sheet not found.")
+    sheet.field_mapping_json = mapping
+    db.commit()
+    db.refresh(sheet)
+    return _sheet_to_summary(db, sheet)
+
+
+def execute_test_case_row(
+    db: Session,
+    *,
+    row_id: int,
+    execution_status: str,
+    actual_result: Optional[str],
+    comments: Optional[str],
+    user: User,
+    fallback_project_id: Optional[int] = None,
+) -> dict[str, Any]:
+    row = db.get(TestCaseRow, row_id)
+    if not row:
+        raise HTTPException(404, "Test case row not found.")
+
+    sheet = db.get(TestCaseSheet, row.sheet_id)
+    row.execution_status = execution_status
+    row.actual_result = actual_result
+    row.comments = comments
+    row.executed_by = user.id
+    row.executed_at = datetime.now(timezone.utc)
+
+    # Reflect execution directly in the sheet's Status and Actual Result columns
+    data = dict(row.data_json or {})
+    status_key = next((k for k in data if k.strip().lower() in ("status", "execution status")), None)
+    actual_key = next((k for k in data if k.strip().lower() in ("actual result", "actual_result", "result")), None)
+    comments_key = next((k for k in data if k.strip().lower() in ("comments", "comment", "remarks")), None)
+
+    if execution_status in ("Pass", "Fail"):
+        if status_key:
+            data[status_key] = "Executed"
+        if actual_key:
+            data[actual_key] = execution_status
+    else:  # Not Run or Need to clarify
+        if status_key:
+            data[status_key] = "Not Executed"
+        if actual_key:
+            data[actual_key] = execution_status
+
+    if comments and comments_key:
+        data[comments_key] = comments
+
+    row.data_json = data
+    flag_modified(row, "data_json")
+
+    # Only create a linked defect when a tester marks a Test Case as Fail
+    # AND no defect is already linked (prevents duplicate defect creation).
+    linked_defect_code: Optional[str] = None
+    if execution_status == "Fail":
+        linked_defect_code = _create_defect_for_row(
+            db,
+            sheet=sheet,
+            row=row,
+            user=user,
+            actual_result=actual_result,
+            comments=comments,
+            fallback_project_id=fallback_project_id,
+        )
+    elif row.linked_defect_id:
+        d = db.get(Defect, row.linked_defect_id)
+        row.linked_defect_id = None
+        if d:
+            db.delete(d)
+
+    db.commit()
+    db.refresh(row)
+
+    return {
+        "id": row.id,
+        "sheet_id": row.sheet_id,
+        "row_index": row.row_index,
+        "data": row.data_json or {},
+        "execution_status": row.execution_status,
+        "actual_result": row.actual_result,
+        "comments": row.comments,
+        "executed_by": row.executed_by,
+        "executed_at": row.executed_at,
+        "linked_defect_id": row.linked_defect_id,
+        "linked_defect_code": linked_defect_code,
+    }
+
+
+def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    sheet = db.get(TestCaseSheet, sheet_id)
+    if not sheet:
+        raise HTTPException(404, "Test case sheet not found.")
+    max_idx = db.scalar(select(func.max(TestCaseRow.row_index)).where(TestCaseRow.sheet_id == sheet_id)) or 0
+    row = TestCaseRow(sheet_id=sheet_id, row_index=max_idx + 1, data_json=data)
+    db.add(row)
+    sheet.row_count = (sheet.row_count or 0) + 1
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "sheet_id": row.sheet_id,
+        "row_index": row.row_index,
+        "data": row.data_json or {},
+        "execution_status": row.execution_status,
+        "actual_result": row.actual_result,
+        "comments": row.comments,
+        "executed_by": row.executed_by,
+        "executed_at": row.executed_at,
+        "linked_defect_id": row.linked_defect_id,
+        "linked_defect_code": None,
+    }
+
+
+def update_sheet_row(db: Session, row_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    row = db.get(TestCaseRow, row_id)
+    if not row:
+        raise HTTPException(404, "Test case row not found.")
+    row.data_json = data
+    db.commit()
+    db.refresh(row)
+    linked_defect_code = None
+    if row.linked_defect_id:
+        d = db.get(Defect, row.linked_defect_id)
+        if d:
+            linked_defect_code = d.defect_code
+    return {
+        "id": row.id,
+        "sheet_id": row.sheet_id,
+        "row_index": row.row_index,
+        "data": row.data_json or {},
+        "execution_status": row.execution_status,
+        "actual_result": row.actual_result,
+        "comments": row.comments,
+        "executed_by": row.executed_by,
+        "executed_at": row.executed_at,
+        "linked_defect_id": row.linked_defect_id,
+        "linked_defect_code": linked_defect_code,
+    }
+
+
+def delete_sheet_row(db: Session, row_id: int) -> None:
+    row = db.get(TestCaseRow, row_id)
+    if not row:
+        raise HTTPException(404, "Test case row not found.")
+    sheet = db.get(TestCaseSheet, row.sheet_id)
+    db.delete(row)
+    if sheet and (sheet.row_count or 0) > 0:
+        sheet.row_count = sheet.row_count - 1
+    db.commit()

@@ -4,17 +4,34 @@ import { SortHeader, TableShell, Th, rowClass, theadClass } from "../ui/Table";
 import { fmtDate } from "../../utils/format";
 
 /** The defect list table, shared by Defect Management and the project page. */
-export default function DefectTable({ items, sort, order, onSort, loading, showProject = true }) {
+export default function DefectTable({
+  items, sort, order, onSort, loading, showProject = true,
+  selectedIds, onToggle, onToggleAll,
+}) {
   const sp = { sort, order, onSort };
+  const selectable = Array.isArray(selectedIds) && onToggle && onToggleAll;
+  const allSelected = selectable && items.length > 0 && items.every((d) => selectedIds.includes(d.id));
   return (
     <TableShell>
       <thead className={theadClass}>
         <tr>
+          {selectable && (
+            <Th className="w-10">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={onToggleAll}
+                aria-label="Select all defects"
+                className="h-4 w-4 rounded border-line accent-brand-600"
+              />
+            </Th>
+          )}
           <SortHeader label="Defect ID" field="defect_code" {...sp} />
           {showProject && <SortHeader label="Project" field="project" {...sp} />}
           <SortHeader label="Module" field="module" {...sp} />
           <SortHeader label="Summary" field="summary" {...sp} className="min-w-[180px]" />
           <SortHeader label="Priority" field="priority" {...sp} />
+          <SortHeader label="Severity" field="severity" {...sp} />
           <SortHeader label="Status" field="status" {...sp} />
           <SortHeader label="Developer" field="developer" {...sp} />
           <SortHeader label="Tester" field="tester" {...sp} />
@@ -26,11 +43,23 @@ export default function DefectTable({ items, sort, order, onSort, loading, showP
       <tbody className={loading ? "opacity-60" : ""}>
         {items.map((d) => (
           <tr key={d.id} className={rowClass}>
+            {selectable && (
+              <td className="px-4 py-3">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(d.id)}
+                  onChange={() => onToggle(d.id)}
+                  aria-label={`Select ${d.defect_code}`}
+                  className="h-4 w-4 rounded border-line accent-brand-600"
+                />
+              </td>
+            )}
             <td className="whitespace-nowrap px-4 py-3 font-medium text-ink">{d.defect_code}</td>
             {showProject && <td className="px-4 py-3">{d.project.name}</td>}
             <td className="px-4 py-3 text-muted">{d.module_name || "—"}</td>
             <td className="px-4 py-3"><span className="line-clamp-2">{d.summary}</span></td>
             <td className="px-4 py-3"><PriorityBadge name={d.priority.name} /></td>
+            <td className="px-4 py-3">{d.severity ? <PriorityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
             <td className="px-4 py-3"><StatusBadge name={d.status.name} /></td>
             <td className="whitespace-nowrap px-4 py-3">{d.developer_name || <span className="text-muted">Not set</span>}</td>
             <td className="whitespace-nowrap px-4 py-3">{d.tester_name || <span className="text-muted">—</span>}</td>

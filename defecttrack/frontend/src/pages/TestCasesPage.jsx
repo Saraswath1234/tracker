@@ -1,0 +1,1019 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Bug,
+  Check,
+  CheckCircle2,
+  CheckSquare,
+  ChevronRight,
+  Clock,
+  FileSpreadsheet,
+  Pencil,
+  Play,
+  Plus,
+  Square,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from "lucide-react";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import PageHeader from "../components/ui/PageHeader";
+import { Spinner } from "../components/ui/States";
+import { useAppData } from "../context/AppDataContext";
+import { useToast } from "../context/ToastContext";
+import { projectService } from "../services/dataService";
+import { testCaseService } from "../services/testCaseService";
+
+const STATUS_BADGE = {
+  Pass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+  Fail: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+  "Not Run": "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
+};
+
+function getEffectiveStatus(row) {
+  const data = row.data || {};
+  let statusVal = "";
+  let actualVal = "";
+  for (const [k, v] of Object.entries(data)) {
+    const key = k.trim().toLowerCase();
+    if (key === "status" || key === "execution status") statusVal = String(v ?? "").trim().toLowerCase();
+    if (key === "actual result" || key === "actual_result" || key === "result") actualVal = String(v ?? "").trim().toLowerCase();
+  }
+  if (statusVal === "executed") {
+    if (actualVal === "pass" || actualVal === "passed") return "Pass";
+    if (actualVal === "fail" || actualVal === "failed") return "Fail";
+    if (actualVal === "need to clarify") return "Need to clarify";
+  }
+  return row.execution_status || "Not Run";
+}
+
+export default function TestCasesPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlProjectId = searchParams.get("project_id");
+  const { projects } = useAppData();
+  const [fullProjects, setFullProjects] = useState([]);
+  const toast = useToast();
+
+  // Delete project test cases modal
+  const [deleteProjectTarget, setDeleteProjectTarget] = useState(null);
+  const [deletingProject, setDeletingProject] = useState(false);
+
+  // Imported sheets & active tab
+  const [sheets, setSheets] = useState([]);
+  const [loadingSheets, setLoadingSheets] = useState(true);
+  const [activeSheetId, setActiveSheetId] = useState(null);
+
+  // Active sheet detail
+  const [activeSheet, setActiveSheet] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [loadingRows, setLoadingRows] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+
+  // Import Excel panel
+  const [showImport, setShowImport] = useState(false);
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [selectedSheets, setSelectedSheets] = useState([]);
+  const [activePreviewSheet, setActivePreviewSheet] = useState(null);
+  const [projectId, setProjectId] = useState("");
+  const [reimportMode, setReimportMode] = useState("new_version");
+  const [importing, setImporting] = useState(false);
+
+  // Inline row editing
+  const [editingRowId, setEditingRowId] = useState(null);
+  const [editData, setEditData] = useState({});
+  const [savingRow, setSavingRow] = useState(false);
+
+  // Add row
+  const [addingRow, setAddingRow] = useState(false);
+  const [newRowData, setNewRowData] = useState({});
+
+  // Execution modal
+  const [execRow, setExecRow] = useState(null);
+  const [execStatus, setExecStatus] = useState("Not Run");
+  const [actualResult, setActualResult] = useState("");
+  const [comments, setComments] = useState("");
+  const [fallbackProjectId, setFallbackProjectId] = useState("");
+  const [savingExec, setSavingExec] = useState(false);
+
+  const loadAllSheets = async (preferredId = null) => {
+    if (!urlProjectId) {
+      setLoadingSheets(false);
+      return;
+    }
+    setLoadingSheets(true);
+    try {
+      const list = await testCaseService.listSheets(urlProjectId);
+      setSheets(list);
+      if (list.length > 0) {
+        const targetId =
+          preferredId && list.some((s) => s.id === preferredId)
+            ? preferredId
+            : activeSheetId && list.some((s) => s.id === activeSheetId)
+              ? activeSheetId
+              : list[0].id;
+        setActiveSheetId(targetId);
+      } else {
+        setActiveSheetId(null);
+        setActiveSheet(null);
+        setRows([]);
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to load test case sheets.");
+    } finally {
+      setLoadingSheets(false);
+    }
+  };
+
+  useEffect(() => {
+    setProjectId(urlProjectId || "");
+    setShowImport(searchParams.get("import") === "1");
+    if (!urlProjectId) {
+      projectService.list().then(setFullProjects).catch(() => {});
+    }
+    loadAllSheets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlProjectId]);
+
+  useEffect(() => {
+    if (!activeSheetId) return;
+    setEditingRowId(null);
+    setAddingRow(false);
+    setSearch("");
+    setStatusFilter("ALL");
+    let cancelled = false;
+    setLoadingRows(true);
+    testCaseService
+      .getSheetDetail(activeSheetId)
+      .then((res) => {
+        if (cancelled) return;
+        setActiveSheet(res.sheet);
+        setRows(res.rows);
+      })
+      .catch((err) => {
+        if (!cancelled) toast.error(err.message || "Failed to load sheet data.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRows(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSheetId]);
+
+  // Import handlers
+  const handleFileChange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFile(f);
+    setLoadingPreview(true);
+    setPreview(null);
+    setSelectedSheets([]);
+    setActivePreviewSheet(null);
+    try {
+      const data = await testCaseService.previewWorkbook(f);
+      setPreview(data);
+      if (data.sheets.length > 0) {
+        setActivePreviewSheet(data.sheets[0].sheet_name);
+        setSelectedSheets(data.sheets.map((s) => s.sheet_name));
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to preview Excel workbook.");
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const toggleSheet = (name) => {
+    setSelectedSheets((prev) =>
+      prev.includes(name) ? prev.filter((s) => s !== name) : [...prev, name],
+    );
+  };
+
+  const handleImport = async () => {
+    if (!file || selectedSheets.length === 0) {
+      toast.error("Please select at least one sheet to import.");
+      return;
+    }
+    setImporting(true);
+    try {
+      const imported = await testCaseService.importWorkbook({
+        file,
+        selectedSheets,
+        projectId: projectId ? Number(projectId) : null,
+        reimportMode,
+      });
+      toast.success(`Imported ${imported.length} sheet(s) successfully.`);
+      setShowImport(false);
+      setFile(null);
+      setPreview(null);
+      setSelectedSheets([]);
+      await loadAllSheets(imported[0]?.id || null);
+    } catch (err) {
+      toast.error(err.message || "Import failed.");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  // Row edit handlers
+  const startEditRow = (row) => {
+    setEditingRowId(row.id);
+    setEditData({ ...(row.data || {}) });
+  };
+
+  const saveEditRow = async (rowId) => {
+    setSavingRow(true);
+    try {
+      const updated = await testCaseService.updateRow(rowId, editData);
+      setRows((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setEditingRowId(null);
+      setEditData({});
+      toast.success("Row saved.");
+    } catch (err) {
+      toast.error(err.message || "Failed to save row.");
+    } finally {
+      setSavingRow(false);
+    }
+  };
+
+  const startAddRow = () => {
+    const empty = {};
+    (activeSheet?.columns || []).forEach((c) => {
+      empty[c.key] = "";
+    });
+    setNewRowData(empty);
+    setAddingRow(true);
+  };
+
+  const saveNewRow = async () => {
+    if (!activeSheet) return;
+    setSavingRow(true);
+    try {
+      const created = await testCaseService.addRow(activeSheet.id, newRowData);
+      setRows((prev) => [...prev, created]);
+      setAddingRow(false);
+      setNewRowData({});
+      toast.success("Row added.");
+    } catch (err) {
+      toast.error(err.message || "Failed to add row.");
+    } finally {
+      setSavingRow(false);
+    }
+  };
+
+  // Execution handlers
+  const openExecModal = (row) => {
+    setExecRow(row);
+    setExecStatus(row.execution_status || "Not Run");
+    setActualResult(row.actual_result || "");
+    setComments(row.comments || "");
+    setFallbackProjectId(
+      activeSheet?.project_id
+        ? String(activeSheet.project_id)
+        : projects[0]?.id
+          ? String(projects[0].id)
+          : "",
+    );
+  };
+
+  const handleSaveExecution = async () => {
+    if (!execRow) return;
+    setSavingExec(true);
+    try {
+      const updated = await testCaseService.executeRow(execRow.id, {
+        execution_status: execStatus,
+        actual_result: actualResult || null,
+        comments: comments || null,
+        project_id: fallbackProjectId ? Number(fallbackProjectId) : null,
+      });
+      setRows((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setExecRow(null);
+      if (updated.linked_defect_code && !execRow.linked_defect_id) {
+        toast.success(`Marked Fail — created linked defect ${updated.linked_defect_code}`);
+      } else {
+        toast.success("Execution updated.");
+      }
+      if (execStatus === "Fail" && updated.linked_defect_id) {
+        navigate(`/defects/${updated.linked_defect_id}/edit`);
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to update execution.");
+    } finally {
+      setSavingExec(false);
+    }
+  };
+
+  const filteredRows = useMemo(() => {
+    return rows.filter((r) => {
+      if (statusFilter !== "ALL" && getEffectiveStatus(r) !== statusFilter) return false;
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return Object.values(r.data || {}).some((v) => String(v ?? "").toLowerCase().includes(q));
+    });
+  }, [rows, search, statusFilter]);
+
+  const currentSheetPreview = preview?.sheets.find((s) => s.sheet_name === activePreviewSheet);
+  const passCount = rows.filter((r) => getEffectiveStatus(r) === "Pass").length;
+  const failCount = rows.filter((r) => getEffectiveStatus(r) === "Fail").length;
+  const notRunCount = rows.filter((r) => getEffectiveStatus(r) === "Not Run").length;
+
+  const currentProject = projects.find((p) => String(p.id) === String(urlProjectId));
+
+  const handleDeleteProjectTestCases = async () => {
+    if (!deleteProjectTarget) return;
+    setDeletingProject(true);
+    try {
+      await testCaseService.deleteProjectTestCases(deleteProjectTarget.id);
+      toast.success(`Cleared all test cases for ${deleteProjectTarget.name}.`);
+      setDeleteProjectTarget(null);
+      if (urlProjectId) {
+        await loadAllSheets();
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to delete project test cases.");
+    } finally {
+      setDeletingProject(false);
+    }
+  };
+
+  if (!urlProjectId) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Test Cases"
+          subtitle="Choose a project to open its Test Cases workspace, import Excel sheets, or clear imported test cases."
+        />
+        <div className="grid gap-4 md:grid-cols-2">
+          {(fullProjects.length > 0 ? fullProjects : projects).map((p) => {
+            const active = p.is_active ?? p.status === "Active";
+            return (
+            <div key={p.id} className="card flex flex-col justify-between p-5">
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="text-base font-semibold text-ink">{p.name}</h2>
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      active
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "bg-slate-500/15 text-slate-600"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        active ? "bg-emerald-500" : "bg-slate-400"
+                      }`}
+                    />
+                    {active ? "Active" : "Inactive"}
+                  </span>
+                </div>
+                <div className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  Project Description
+                </div>
+                <p className="mt-1 text-sm text-ink">{p.description || "No description."}</p>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+                <Button onClick={() => setSearchParams({ project_id: String(p.id) })}>
+                  Open Workspace <ChevronRight className="ml-1 h-4 w-4" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setSearchParams({ project_id: String(p.id), import: "1" })}
+                >
+                  <Upload className="mr-1.5 h-4 w-4" />
+                  Import Excel
+                </Button>
+              </div>
+            </div>
+          );})}
+        </div>
+
+        {deleteProjectTarget && (
+          <Modal
+            onClose={() => setDeleteProjectTarget(null)}
+            title={`Delete Test Cases for ${deleteProjectTarget.name}?`}
+          >
+            <p className="text-sm text-muted">
+              This will remove all imported test case sheets for{" "}
+              <strong>{deleteProjectTarget.name}</strong>. The project itself and its defects will
+              not be deleted.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setDeleteProjectTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={handleDeleteProjectTestCases}
+                disabled={deletingProject}
+                className="bg-rose-600 hover:bg-rose-700"
+              >
+                {deletingProject ? "Deleting..." : "Delete"}
+              </Button>
+            </div>
+          </Modal>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={currentProject ? `${currentProject.name} — Test Cases` : "Test Cases"}
+        subtitle="Import multi-sheet Excel workbooks, edit test cases inline, and execute with automatic defect linking."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => setSearchParams({})}>
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              All Projects
+            </Button>
+            <Button
+              onClick={() => setDeleteProjectTarget(currentProject || { id: Number(urlProjectId), name: "this project" })}
+              className="bg-rose-600 hover:bg-rose-700"
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              Delete
+            </Button>
+          </div>
+        }
+      />
+
+      {/* Inline Import Excel Panel */}
+      {showImport && (
+        <div className="space-y-4 rounded-lg border border-line bg-surface p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-brand-500/60 bg-brand-500/5 px-5 py-3.5 hover:bg-brand-500/10">
+              <Upload className="h-5 w-5 text-brand-600" />
+              <div>
+                <div className="text-sm font-medium text-ink">
+                  {file ? file.name : "Choose an Excel workbook (.xlsx, .xlsm)"}
+                </div>
+                <div className="text-xs text-muted">
+                  All sheets are read dynamically without fixed templates.
+                </div>
+              </div>
+              <input
+                type="file"
+                accept=".xlsx,.xlsm"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+            {loadingPreview && (
+              <div className="text-sm font-medium text-brand-600">Reading worksheets...</div>
+            )}
+          </div>
+
+          {preview && (
+            <div className="grid gap-5 lg:grid-cols-3">
+              {/* Left: Sheet Checkboxes */}
+              <div className="rounded-lg border border-line p-4 lg:col-span-1">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink">
+                    Worksheets ({preview.sheets.length})
+                  </h3>
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSheets(preview.sheets.map((s) => s.sheet_name))}
+                      className="font-medium text-brand-600 hover:underline"
+                    >
+                      Select All
+                    </button>
+                    <span className="text-muted">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSheets([])}
+                      className="font-medium text-muted hover:text-ink hover:underline"
+                    >
+                      Deselect All
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                  {preview.sheets.map((sheet) => {
+                    const checked = selectedSheets.includes(sheet.sheet_name);
+                    const isActive = activePreviewSheet === sheet.sheet_name;
+                    return (
+                      <div
+                        key={sheet.sheet_name}
+                        onClick={() => setActivePreviewSheet(sheet.sheet_name)}
+                        className={`flex cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors ${
+                          isActive
+                            ? "border-brand-500 bg-brand-500/10"
+                            : "border-line hover:bg-surface-alt"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSheet(sheet.sheet_name);
+                            }}
+                            className="text-brand-600"
+                            aria-label={`Select ${sheet.sheet_name}`}
+                          >
+                            {checked ? (
+                              <CheckSquare className="h-4 w-4" />
+                            ) : (
+                              <Square className="h-4 w-4 text-muted" />
+                            )}
+                          </button>
+                          <FileSpreadsheet className="h-4 w-4 shrink-0 text-muted" />
+                          <span className="truncate font-medium text-ink">{sheet.sheet_name}</span>
+                        </div>
+                        <span className="ml-2 shrink-0 text-xs text-muted">
+                          {sheet.total_rows} rows
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 space-y-3 border-t border-line pt-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-muted">
+                      Project
+                    </label>
+                    <div className="w-full rounded-md border border-line bg-surface-alt/50 px-3 py-1.5 text-sm font-medium text-ink">
+                      {currentProject ? `${currentProject.code} — ${currentProject.name}` : "Current Project"}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-muted">
+                      If Sheet Already Exists
+                    </label>
+                    <select
+                      value={reimportMode}
+                      onChange={(e) => setReimportMode(e.target.value)}
+                      className="w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink"
+                    >
+                      <option value="new_version">Import as New Version</option>
+                      <option value="update_existing">Update Existing Data</option>
+                    </select>
+                  </div>
+
+                  <Button
+                    onClick={handleImport}
+                    disabled={importing || selectedSheets.length === 0}
+                    className="w-full"
+                  >
+                    {importing
+                      ? "Importing..."
+                      : `Import Selected Sheets (${selectedSheets.length})`}
+                  </Button>
+                </div>
+              </div>
+
+              {/* Right: Sheet Preview */}
+              <div className="rounded-lg border border-line p-4 lg:col-span-2">
+                {currentSheetPreview ? (
+                  <>
+                    <div className="mb-2">
+                      <h4 className="text-sm font-semibold text-ink">
+                        Preview: {currentSheetPreview.sheet_name}
+                      </h4>
+                      <p className="text-xs text-muted">
+                        Showing first {currentSheetPreview.preview_rows.length} of{" "}
+                        {currentSheetPreview.total_rows} rows ({currentSheetPreview.columns.length}{" "}
+                        columns)
+                      </p>
+                    </div>
+                    {currentSheetPreview.columns.length === 0 ? (
+                      <div className="rounded border border-dashed border-line p-6 text-center text-sm text-muted">
+                        This worksheet is empty.
+                      </div>
+                    ) : (
+                      <div className="max-h-80 overflow-auto rounded border border-line">
+                        <table className="min-w-full divide-y divide-line text-left text-xs">
+                          <thead className="bg-surface-alt">
+                            <tr>
+                              <th className="px-3 py-2 font-semibold text-muted">#</th>
+                              {currentSheetPreview.columns.map((col) => (
+                                <th
+                                  key={col.key}
+                                  className="whitespace-nowrap px-3 py-2 font-semibold text-ink"
+                                >
+                                  {col.label}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line">
+                            {currentSheetPreview.preview_rows.map((row, idx) => (
+                              <tr key={idx}>
+                                <td className="px-3 py-2 text-muted">{idx + 1}</td>
+                                {currentSheetPreview.columns.map((col) => (
+                                  <td
+                                    key={col.key}
+                                    className="max-w-xs truncate whitespace-pre-wrap px-3 py-2 text-ink"
+                                    title={String(row[col.key] ?? "")}
+                                  >
+                                    {String(row[col.key] ?? "")}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="p-6 text-center text-sm text-muted">
+                    Select a worksheet to preview its contents.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Horizontal Sheet Tabs */}
+      {loadingSheets ? (
+        <Spinner label="Loading test cases..." />
+      ) : sheets.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-line bg-surface p-10 text-center">
+          <FileSpreadsheet className="mx-auto mb-3 h-8 w-8 text-muted" />
+          <p className="text-sm font-medium text-ink">No test case sheets imported yet</p>
+          <p className="mt-1 text-xs text-muted">
+            Click <strong>Import Excel</strong> above to upload a workbook and select sheets.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Tabs Bar */}
+          <div className="flex items-center gap-1.5 overflow-x-auto border-b border-line pb-2">
+            {sheets.map((s) => {
+              const isActive = s.id === activeSheetId;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setActiveSheetId(s.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    isActive
+                      ? "bg-brand-600 text-white"
+                      : "border border-line bg-surface text-ink hover:bg-surface-alt"
+                  }`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>
+                    {s.sheet_name}
+                    {s.version > 1 ? ` (v${s.version})` : ""}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Sheet Controls & Table */}
+          {loadingRows ? (
+            <Spinner label="Loading sheet data..." />
+          ) : (
+            activeSheet && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Pass: {passCount}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-rose-700 dark:text-rose-300">
+                      <XCircle className="h-3.5 w-3.5" /> Fail: {failCount}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-500/30 bg-slate-500/10 px-2.5 py-1 text-slate-700 dark:text-slate-300">
+                      <Clock className="h-3.5 w-3.5" /> Not Run: {notRunCount}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search any column..."
+                      className="rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink"
+                    />
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="Not Run">Not Run</option>
+                      <option value="Pass">Pass</option>
+                      <option value="Fail">Fail</option>
+                      <option value="Need to clarify">Need to clarify</option>
+                    </select>
+                    <Button variant="secondary" onClick={startAddRow} disabled={addingRow}>
+                      <Plus className="mr-1 h-4 w-4" />
+                      Add Row
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Editable Table */}
+                <div className="max-h-[62vh] overflow-auto rounded-lg border border-line bg-surface">
+                  <table className="min-w-full divide-y divide-line text-left text-xs">
+                    <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-navy-800 shadow-sm">
+                      <tr>
+                        <th className="sticky left-0 z-30 bg-slate-100 dark:bg-navy-800 px-3 py-2.5 font-semibold text-muted">
+                          #
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">
+                          Linked Defect
+                        </th>
+                        {activeSheet.columns.map((col) => (
+                          <th
+                            key={col.key}
+                            className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink"
+                          >
+                            {col.label}
+                          </th>
+                        ))}
+                        <th className="sticky right-0 z-30 border-l border-line bg-slate-100 dark:bg-navy-800 px-3 py-2.5 text-right font-semibold text-ink">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {addingRow && (
+                        <tr className="bg-brand-500/5">
+                          <td className="sticky left-0 bg-white dark:bg-navy-900 px-3 py-2 text-muted">
+                            New
+                          </td>
+                          <td className="px-3 py-2 text-muted">—</td>
+                          {activeSheet.columns.map((col) => (
+                            <td key={col.key} className="px-2 py-1.5">
+                              <textarea
+                                rows={2}
+                                value={newRowData[col.key] ?? ""}
+                                onChange={(e) =>
+                                  setNewRowData((prev) => ({ ...prev, [col.key]: e.target.value }))
+                                }
+                                className="w-44 rounded border border-brand-500 bg-surface px-2 py-1 text-xs text-ink"
+                              />
+                            </td>
+                          ))}
+                          <td className="sticky right-0 whitespace-nowrap border-l border-line bg-white dark:bg-navy-900 px-3 py-2 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={saveNewRow}
+                                disabled={savingRow}
+                                className="inline-flex items-center gap-1 rounded bg-brand-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700"
+                              >
+                                <Check className="h-3 w-3" /> Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAddingRow(false)}
+                                className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
+                              >
+                                <X className="h-3 w-3" /> Cancel
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+
+                      {filteredRows.length === 0 && !addingRow ? (
+                        <tr>
+                          <td
+                            colSpan={activeSheet.columns.length + 3}
+                            className="px-4 py-8 text-center text-sm text-muted"
+                          >
+                            No matching test cases found.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredRows.map((row) => {
+                          const isEditing = editingRowId === row.id;
+                          return (
+                            <tr key={row.id} className="hover:bg-surface-alt/50">
+                              <td className="sticky left-0 bg-white dark:bg-navy-900 px-3 py-2.5 text-muted">
+                                {row.row_index}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
+                                {row.linked_defect_id ? (
+                                  <Link
+                                    to={`/defects/${row.linked_defect_id}`}
+                                    className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline"
+                                  >
+                                    <Bug className="h-3.5 w-3.5" />
+                                    {row.linked_defect_code || `#${row.linked_defect_id}`}
+                                  </Link>
+                                ) : (
+                                  <span className="text-muted">—</span>
+                                )}
+                              </td>
+                              {activeSheet.columns.map((col) => (
+                                <td key={col.key} className="px-3 py-2 text-ink">
+                                  {isEditing ? (
+                                    <textarea
+                                      rows={2}
+                                      value={editData[col.key] ?? ""}
+                                      onChange={(e) =>
+                                        setEditData((prev) => ({
+                                          ...prev,
+                                          [col.key]: e.target.value,
+                                        }))
+                                      }
+                                      className="w-44 rounded border border-brand-500 bg-surface px-2 py-1 text-xs text-ink"
+                                    />
+                                  ) : (
+                                    <div
+                                      className="max-w-xs whitespace-pre-wrap break-words"
+                                      title={String(row.data?.[col.key] ?? "")}
+                                    >
+                                      {String(row.data?.[col.key] ?? "")}
+                                    </div>
+                                  )}
+                                </td>
+                              ))}
+                              <td className="sticky right-0 whitespace-nowrap border-l border-line bg-white dark:bg-navy-900 px-3 py-2.5 text-right">
+                                {isEditing ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => saveEditRow(row.id)}
+                                      disabled={savingRow}
+                                      className="inline-flex items-center gap-1 rounded bg-brand-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700"
+                                    >
+                                      <Check className="h-3 w-3" /> Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingRowId(null);
+                                        setEditData({});
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
+                                    >
+                                      <X className="h-3 w-3" /> Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => openExecModal(row)}
+                                      className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
+                                      title="Execute Test Case"
+                                    >
+                                      <Play className="h-3 w-3" /> Execute
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditRow(row)}
+                                      className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
+                                      title="Edit Row"
+                                    >
+                                      <Pencil className="h-3 w-3" /> Edit
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Test Case Execution Modal */}
+      {execRow && activeSheet && (
+        <Modal
+          onClose={() => setExecRow(null)}
+          title={`Execute Row #${execRow.row_index}`}
+        >
+          <div className="space-y-4">
+            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-md border border-line bg-surface-alt/40 p-3 text-xs">
+              {activeSheet.columns.map((col) => (
+                <div
+                  key={col.key}
+                  className="grid grid-cols-3 gap-2 border-b border-line/60 pb-1 last:border-0 last:pb-0"
+                >
+                  <div className="font-semibold text-muted">{col.label}</div>
+                  <div className="col-span-2 whitespace-pre-wrap break-words text-ink">
+                    {String(execRow.data?.[col.key] ?? "") || <span className="text-muted">—</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-3 border-t border-line pt-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink">Actual Result</label>
+                <div className="flex flex-wrap gap-2">
+                  {["Not Run", "Pass", "Fail", "Need to clarify"].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setExecStatus(st)}
+                      className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        execStatus === st
+                          ? "border-brand-600 bg-brand-600 text-white"
+                          : "border-line bg-surface text-ink hover:bg-surface-alt"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+                {execStatus === "Fail" && !execRow.linked_defect_id && (
+                  <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
+                    Marking as Fail will automatically create a linked defect in Defect Management.
+                  </p>
+                )}
+                {execRow.linked_defect_id && (
+                  <p className="mt-1.5 text-xs text-muted">
+                    Linked defect already exists:{" "}
+                    <Link
+                      to={`/defects/${execRow.linked_defect_id}`}
+                      className="font-medium text-brand-600 hover:underline"
+                    >
+                      {execRow.linked_defect_code}
+                    </Link>
+                  </p>
+                )}
+              </div>
+
+              {execStatus === "Fail" && !execRow.linked_defect_id && !activeSheet.project_id && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink">
+                    Project for Linked Defect
+                  </label>
+                  <select
+                    value={fallbackProjectId}
+                    onChange={(e) => setFallbackProjectId(e.target.value)}
+                    className="w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setExecRow(null)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveExecution} disabled={savingExec}>
+                {savingExec ? "Saving..." : "Save Execution"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {deleteProjectTarget && (
+        <Modal
+          onClose={() => setDeleteProjectTarget(null)}
+          title={`Delete Test Cases for ${deleteProjectTarget.name}?`}
+        >
+          <p className="text-sm text-muted">
+            This will remove all imported test case sheets for{" "}
+            <strong>{deleteProjectTarget.name}</strong>. The project itself and its defects will
+            not be deleted.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteProjectTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleDeleteProjectTestCases}
+              disabled={deletingProject}
+              className="bg-rose-600 hover:bg-rose-700"
+            >
+              {deletingProject ? "Deleting..." : "Delete"}
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

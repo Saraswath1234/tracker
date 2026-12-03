@@ -6,6 +6,7 @@ import { EmptyState, ErrorBanner, Spinner } from "../components/ui/States";
 import { useAppData } from "../context/AppDataContext";
 import { useAsync } from "../hooks/useAsync";
 import { analyticsService } from "../services/dataService";
+import { testCaseService } from "../services/testCaseService";
 import { Link } from "react-router-dom";
 
 const REFRESH_MS = 60_000;
@@ -60,7 +61,7 @@ function ChartCard({ title, children, empty, className = "" }) {
   );
 }
 
-function KpiCard({ to, label, count, color }) {
+function KpiCard({ to, label, count, color, suffix = "" }) {
   return (
     <Link
       to={to}
@@ -69,7 +70,7 @@ function KpiCard({ to, label, count, color }) {
     >
       <span className="block text-sm font-medium text-muted">{label}</span>
       <p className="mt-2.5 text-3xl font-bold tracking-tight tabular-nums" style={{ color }}>
-        <AnimatedNumber value={count} />
+        {suffix ? `${Number(count).toFixed(2)}${suffix}` : <AnimatedNumber value={count} />}
       </p>
     </Link>
   );
@@ -89,6 +90,7 @@ export default function DashboardPage() {
   const { projectId, selectedProject, statusByName } = useAppData();
   const pid = projectId === "all" ? null : projectId;
   const { data, loading, error, reload } = useAsync(() => analyticsService.dashboard(pid), [pid]);
+  const { data: tcMetrics } = useAsync(() => testCaseService.getMetrics(pid), [pid]);
 
   // Keep the numbers current: refresh periodically and whenever the tab regains focus.
   useEffect(() => {
@@ -143,6 +145,18 @@ export default function DashboardPage() {
               color={st.color}
             />
           ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="tc-metrics-h" className="mb-6">
+        <h2 id="tc-metrics-h" className="mb-3 text-sm font-semibold text-ink">Test Case Execution Metrics</h2>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Total Test Cases" count={tcMetrics?.total_test_cases ?? 0} color="#2C5BD6" />
+          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Executed Test Cases" count={tcMetrics?.executed_test_cases ?? 0} color="#6366F1" />
+          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Passed Test Cases" count={tcMetrics?.passed_test_cases ?? 0} color="#16A34A" />
+          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Failed Test Cases" count={tcMetrics?.failed_test_cases ?? 0} color="#DC2626" />
+          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="EDR" count={tcMetrics?.edr ?? 0} suffix="%" color="#EA580C" />
+          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="FTPR" count={tcMetrics?.ftpr ?? 0} suffix="%" color="#0D9488" />
         </div>
       </section>
 

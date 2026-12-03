@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.database.session import engine
-from app.routers import analytics, auth, defects, lookups, notifications, projects, settings as settings_router, users
+from app.routers import analytics, auth, defects, lookups, notifications, projects, settings as settings_router, test_cases, users
 from app.scheduler.jobs import start_scheduler, stop_scheduler
 
 settings = get_settings()
@@ -48,6 +48,7 @@ app.include_router(defects.router)
 app.include_router(analytics.router)
 app.include_router(users.router)
 app.include_router(settings_router.router)
+app.include_router(test_cases.router)
 
 
 @app.get("/api/health", tags=["health"])

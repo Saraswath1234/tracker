@@ -221,7 +221,7 @@ def create_defect(db: Session, user: User, body: DefectCreate, commit: bool = Tr
         defect_code=next_defect_code(db, project.id), project_id=project.id,
         module_id=module.id if module else None, module_name=module.name if module else body.module_name,
         summary=body.summary, description=body.description, environment=body.environment,
-        application_url=body.application_url, priority_id=priority.id,
+        application_url=body.application_url, priority_id=priority.id, severity=body.severity or "Medium",
         status_id=db.scalar(select(Status.id).where(Status.is_initial).order_by(Status.sort_order)) or status_by_code(db, "OPEN").id,
         created_by_id=user.id,
         developer_name=dev.full_name if dev else body.developer_name, assigned_developer_id=dev.id if dev else None,
@@ -500,7 +500,7 @@ def delete_attachment(db: Session, user: User, attachment_id: int) -> None:
 
 SORTS = {
     "defect_code": Defect.id, "project": Project.code, "module": Defect.module_name, "summary": Defect.summary,
-    "priority": Priority.sort_order, "status": Status.sort_order, "developer": Defect.developer_name,
+    "priority": Priority.sort_order, "severity": Defect.severity, "status": Status.sort_order, "developer": Defect.developer_name,
     "tester": Defect.tester_name, "created_at": Defect.created_at, "updated_at": Defect.updated_at,
 }
 
@@ -517,7 +517,7 @@ def filtered_query(db: Session, user: User, f: dict) -> Select:
     if q := (f.get("search") or "").strip():
         like = f"%{q}%"
         stmt = stmt.where(or_(Defect.defect_code.ilike(like), Defect.summary.ilike(like)))
-    for key, col in (("project_id", Defect.project_id), ("priority_id", Defect.priority_id)):
+    for key, col in (("project_id", Defect.project_id), ("priority_id", Defect.priority_id), ("severity", Defect.severity)):
         if f.get(key):
             stmt = stmt.where(col == f[key])
     for key, col in (("module", Defect.module_name), ("developer", Defect.developer_name), ("tester", Defect.tester_name)):
@@ -569,7 +569,23 @@ def pending_retest(db: Session, user: User, project_id: int | None) -> list[Pend
     last = {}
     for r in db.scalars(select(RetestRecord).where(RetestRecord.defect_id.in_(ids)).order_by(RetestRecord.created_at)):
         last[r.defect_id] = r.result
-    return [to_list_item(d, PendingRetestItem, previous_failures=fails.get(d.id, 0), last_retest_result=last.get(d.id)) for d in defects]
+    dev_comments = {}
+    for c in db.scalars(
+        select(DefectComment)
+        .where(DefectComment.defect_id.in_(ids))
+        .order_by(DefectComment.created_at, DefectComment.id)
+    ):
+        if c.body and c.body.strip():
+            dev_comments[c.defect_id] = c.body.strip()
+    return [
+        to_list_item(
+            d, PendingRetestItem,
+            previous_failures=fails.get(d.id, 0),
+            last_retest_result=last.get(d.id),
+            developer_comment=dev_comments.get(d.id),
+        )
+        for d in defects
+    ]
 
 
 # ---------------------------------------------------------------- detail

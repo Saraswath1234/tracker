@@ -1,4 +1,4 @@
-import { Bug, Download, FileDown, FileUp, Plus, Search, X } from "lucide-react";
+import { Bug, Download, FileDown, FileUp, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DefectTable, { DELETE_DEFECT_MESSAGE } from "../components/defects/DefectTable";
@@ -15,7 +15,7 @@ import { downloadFile } from "../services/api";
 import { defectService } from "../services/dataService";
 import { qs } from "../utils/format";
 
-const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "status_id", "tester"];
+const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "status_id", "tester"];
 const TEXT_FILTERS = ["search", "module", "tester"];
 
 function ImportDialog({ project, onClose, onDone }) {
@@ -117,6 +117,18 @@ export default function DefectsPage() {
   const canDelete = hasPermission("records.delete");
   const canEdit = canCreate || canDelete;
 
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const toggleSelect = (id) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const toggleSelectAll = () => {
+    const pageIds = (data?.items || []).map((d) => d.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+    setSelectedIds(allSelected ? [] : pageIds);
+  };
+
   const select = (key, label, options, valueKey = "id", labelKey = "name", disabled = false) => (
     <select aria-label={label} className="input" value={f[key]} disabled={disabled} onChange={(e) => update({ [key]: e.target.value })}>
       <option value="">{label}</option>
@@ -129,21 +141,55 @@ export default function DefectsPage() {
       <PageHeader title="Defect Management"
         description={selectedProject ? `Project-wise defects, export and import for ${selectedProject.name}.` : "Choose a project to view, export or import its defects."}
         actions={selectedProject && <>
+          {selectedIds.length > 0 && (
+            <Button variant="danger" icon={Trash2} onClick={() => setBulkDeleting(true)}>
+              Delete ({selectedIds.length})
+            </Button>
+          )}
           <Button variant="secondary" icon={FileUp} onClick={() => downloadFile(`/api/defects/export${qs(f)}`, `${selectedProject.code.toLowerCase()}-defects.xlsx`).catch((e) => toast.error(e.message))}>Export to Excel</Button>
           {canCreate && <Button variant="secondary" icon={FileDown} onClick={() => setImporting(true)}>Import</Button>}
           {canCreate && <Button icon={Plus} onClick={() => navigate(`/projects/${selectedProject.id}/defects/new`)}>Add defect</Button>}
-        </>} />
+          {bulkDeleting && (
+        <ConfirmDialog
+          title={`Delete ${selectedIds.length} defect(s)?`}
+          variant="danger"
+          confirmLabel={`Delete ${selectedIds.length}`}
+          message={DELETE_DEFECT_MESSAGE}
+          onClose={() => setBulkDeleting(false)}
+          onConfirm={async () => {
+            for (const id of selectedIds) {
+              await defectService.remove(id);
+            }
+            toast.success(`Deleted ${selectedIds.length} defect(s).`);
+            setSelectedIds([]);
+            setBulkDeleting(false);
+            reload();
+          }}
+        />
+      )}
+    </>} />
 
       <div className="card mb-4 p-4">
         <div className="relative mb-3">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input className="input pl-9" placeholder="Search by defect ID or summary" value={texts.search} onChange={(e) => setTexts({ ...texts, search: e.target.value })} aria-label="Search defects" />
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <select aria-label="Project" className="input" value={f.project_id} onChange={(e) => { update({ project_id: e.target.value }); setProjectId(e.target.value); }}>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           {select("priority_id", "All priorities", priorities)}
+          <select
+            aria-label="All severities"
+            className="input"
+            value={f.severity}
+            onChange={(e) => update({ severity: e.target.value })}
+          >
+            <option value="">All severities</option>
+            {["Critical", "High", "Medium", "Low"].map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
           {select("status_id", "All status", statuses)}
           <input className="input" placeholder="Module" aria-label="Filter by module" value={texts.module} onChange={(e) => setTexts({ ...texts, module: e.target.value })} />
           <input className="input" placeholder="Tester" aria-label="Filter by tester" value={texts.tester} onChange={(e) => setTexts({ ...texts, tester: e.target.value })} />
@@ -168,9 +214,28 @@ export default function DefectsPage() {
         ) : (
           <>
             <DefectTable items={data.items} sort={sort} order={order} onSort={onSort} loading={loading} showProject={false}
-              canEdit={canEdit} canDelete={canDelete} onDelete={setDeleting} />
+              canEdit={canEdit} canDelete={canDelete} onDelete={setDeleting}
+              selectedIds={selectedIds} onToggle={toggleSelect} onToggleAll={toggleSelectAll} />
             <Pagination page={page} pageSize={pageSize} total={data.total} onPage={(p) => update({ page: p })} onPageSize={(n) => update({ page_size: n })} />
-          </>
+            {bulkDeleting && (
+        <ConfirmDialog
+          title={`Delete ${selectedIds.length} defect(s)?`}
+          variant="danger"
+          confirmLabel={`Delete ${selectedIds.length}`}
+          message={DELETE_DEFECT_MESSAGE}
+          onClose={() => setBulkDeleting(false)}
+          onConfirm={async () => {
+            for (const id of selectedIds) {
+              await defectService.remove(id);
+            }
+            toast.success(`Deleted ${selectedIds.length} defect(s).`);
+            setSelectedIds([]);
+            setBulkDeleting(false);
+            reload();
+          }}
+        />
+      )}
+    </>
         )}
       </div>
       {importing && selectedProject && <ImportDialog project={selectedProject} onClose={() => setImporting(false)} onDone={reload} />}
@@ -179,6 +244,24 @@ export default function DefectsPage() {
           message={DELETE_DEFECT_MESSAGE}
           onClose={() => setDeleting(null)}
           onConfirm={async () => { await defectService.remove(deleting.id); toast.success(`${deleting.defect_code} deleted.`); reload(); }} />
+      )}
+      {bulkDeleting && (
+        <ConfirmDialog
+          title={`Delete ${selectedIds.length} defect(s)?`}
+          variant="danger"
+          confirmLabel={`Delete ${selectedIds.length}`}
+          message={DELETE_DEFECT_MESSAGE}
+          onClose={() => setBulkDeleting(false)}
+          onConfirm={async () => {
+            for (const id of selectedIds) {
+              await defectService.remove(id);
+            }
+            toast.success(`Deleted ${selectedIds.length} defect(s).`);
+            setSelectedIds([]);
+            setBulkDeleting(false);
+            reload();
+          }}
+        />
       )}
     </>
   );

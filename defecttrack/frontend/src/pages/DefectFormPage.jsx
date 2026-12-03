@@ -21,7 +21,7 @@ const REQUIRED = {
 };
 const EMPTY = {
   module_name: "", summary: "", description: "",
-  priority_id: "", environment: "", application_url: "", developer_name: "", tester_name: ""
+  priority_id: "", severity: "Medium", environment: "", application_url: "", developer_name: "", tester_name: ""
 };
 
 /** Create (from a project page: /projects/:projectId/defects/new) or edit (/defects/:id/edit). */
@@ -53,7 +53,7 @@ export default function DefectFormPage() {
     const d = existing.data;
     if (!d) return;
     setForm({
-      module_name: d.module_name || "", summary: d.summary, description: d.description || "", priority_id: String(d.priority.id),
+      module_name: d.module_name || "", summary: d.summary, description: d.description || "", priority_id: String(d.priority.id), severity: d.severity || "Medium",
       environment: d.environment || "", application_url: d.application_url || "", developer_name: d.developer_name || "", tester_name: d.tester_name || "",
     });
   }, [existing.data]);
@@ -172,6 +172,21 @@ export default function DefectFormPage() {
                   <label key={pr.id} className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-sm ${String(pr.id) === form.priority_id ? "border-ink font-medium" : "border-line hover:bg-canvas"}`}>
                     <input id={pr === priorities[0] ? "f-priority_id" : undefined} type="radio" name="priority" className="sr-only" value={pr.id} checked={String(pr.id) === form.priority_id} onChange={set("priority_id")} />
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: pr.color }} />{pr.name}
+                  </label>
+                ))}
+              </div>
+            </Field>
+            <Field label="Severity">
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Severity">
+                {[
+                  { name: "Critical", color: "#dc2626" },
+                  { name: "High", color: "#ea580c" },
+                  { name: "Medium", color: "#ca8a04" },
+                  { name: "Low", color: "#16a34a" },
+                ].map((sv) => (
+                  <label key={sv.name} className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-sm ${form.severity === sv.name ? "border-ink font-medium" : "border-line hover:bg-canvas"}`}>
+                    <input type="radio" name="severity" className="sr-only" value={sv.name} checked={form.severity === sv.name} onChange={set("severity")} />
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: sv.color }} />{sv.name}
                   </label>
                 ))}
               </div>

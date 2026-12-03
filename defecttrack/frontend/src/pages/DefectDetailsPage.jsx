@@ -48,6 +48,7 @@ export default function DefectDetailsPage() {
   const [posting, setPosting] = useState(false);
   const [newFiles, setNewFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [devChoice, setDevChoice] = useState("Fixed");
   const [devNote, setDevNote] = useState("");
   const [sendingRetest, setSendingRetest] = useState(false);
 
@@ -61,10 +62,16 @@ export default function DefectDetailsPage() {
   const lastEdit = findLastEdit(d.history);
   const sendToTester = async (e) => {
     e.preventDefault();
-    if (!devNote.trim() || !retestTransition) return;
+    const finalNote =
+      devChoice === "Fixed"
+        ? "Fixed"
+        : devChoice === "Rejected"
+          ? `Rejected: ${devNote.trim()}`
+          : devNote.trim();
+    if ((devChoice !== "Fixed" && !devNote.trim()) || !retestTransition) return;
     setSendingRetest(true);
     try {
-      const updated = await defectService.transition(d.id, retestTransition.to_status_id, devNote.trim());
+      const updated = await defectService.transition(d.id, retestTransition.to_status_id, finalNote);
       setData(updated);
       setDevNote("");
       toast.success(`${d.defect_code} sent to tester for retest.`);
@@ -134,10 +141,29 @@ export default function DefectDetailsPage() {
           {retestTransition && (
             <Section title="Send to tester for retest">
               <form onSubmit={sendToTester} className="space-y-3">
-                <label htmlFor="dev-retest-note" className="sr-only">Developer comments</label>
-                <textarea id="dev-retest-note" rows={2} className="input" placeholder="Enter your comments for the tester (what was fixed or checked)…"
-                  value={devNote} onChange={(e) => setDevNote(e.target.value)} maxLength={10000} />
-                <Button type="submit" icon={Send} loading={sendingRetest} disabled={!devNote.trim()}>Send to tester</Button>
+                <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="Developer resolution">
+                  {["Fixed", "Rejected", "Other"].map((opt) => (
+                    <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+                      <input
+                        type="radio"
+                        name="dev-choice"
+                        value={opt}
+                        checked={devChoice === opt}
+                        onChange={() => setDevChoice(opt)}
+                        className="h-4 w-4 accent-brand-600"
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+                {(devChoice === "Rejected" || devChoice === "Other") && (
+                  <>
+                    <label htmlFor="dev-retest-note" className="sr-only">Developer comments</label>
+                    <textarea id="dev-retest-note" rows={2} className="input" placeholder="Enter your comments for the tester (what was fixed or checked)…"
+                      value={devNote} onChange={(e) => setDevNote(e.target.value)} maxLength={10000} />
+                  </>
+                )}
+                <Button type="submit" icon={Send} loading={sendingRetest} disabled={devChoice !== "Fixed" && !devNote.trim()}>Send to tester</Button>
               </form>
             </Section>
           )}
