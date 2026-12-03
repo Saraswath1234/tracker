@@ -15,6 +15,20 @@ const STATUS_BADGE = {
   "Not Run": "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
 
+const colWidthClass = (col) => {
+  const name = `${col?.label || ""} ${col?.key || ""}`.toLowerCase();
+  if (/step|scenario|expected|actual|precondition|description|comment|note|remark/.test(name)) {
+    return "min-w-[290px] max-w-[440px]";
+  }
+  if (/module|feature|component|summary|title|data|input/.test(name)) {
+    return "min-w-[170px] max-w-[260px]";
+  }
+  if (/id$|status|priority|result|type/.test(name)) {
+    return "min-w-[115px] whitespace-nowrap";
+  }
+  return "min-w-[150px] max-w-[260px]";
+};
+
 export default function TestCaseSheetPage() {
   const { sheetId } = useParams();
   const { projects } = useAppData();
@@ -214,13 +228,13 @@ export default function TestCaseSheetPage() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search any column..."
-            className="rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink"
+            className="w-72 sm:w-80 rounded-md border border-line bg-surface px-3.5 py-1.5 text-sm text-ink focus:border-brand-500 focus:outline-none"
           />
           <select
             value={statusFilter}
@@ -236,15 +250,15 @@ export default function TestCaseSheetPage() {
       </div>
 
       {/* Editable Dynamic Table with Horizontal & Vertical Scrolling */}
-      <div className="max-h-[65vh] overflow-auto rounded-lg border border-line bg-surface">
-        <table className="min-w-full divide-y divide-line text-left text-xs">
+      <div className="max-h-[70vh] overflow-auto rounded-lg border border-line bg-surface">
+        <table className="min-w-max w-full divide-y divide-line text-left text-xs">
           <thead className="sticky top-0 z-20 bg-surface-alt shadow-sm">
             <tr>
               <th className="sticky left-0 z-30 bg-slate-100 dark:bg-navy-800 px-3 py-2.5 font-semibold text-muted">#</th>
               <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">Execution</th>
               <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">Linked Defect</th>
               {sheet.columns.map((col) => (
-                <th key={col.key} className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">
+                <th key={col.key} className={`whitespace-nowrap px-3.5 py-2.5 font-semibold text-ink ${colWidthClass(col)}`}>
                   {col.label}
                 </th>
               ))}
@@ -255,19 +269,19 @@ export default function TestCaseSheetPage() {
           </thead>
           <tbody className="divide-y divide-line">
             {addingRow && (
-              <tr className="bg-brand-500/5">
+              <tr className="bg-brand-500/5 align-top">
                 <td className="sticky left-0 bg-surface px-3 py-2 text-muted">New</td>
                 <td className="px-3 py-2 text-muted">Not Run</td>
                 <td className="px-3 py-2 text-muted">—</td>
                 {sheet.columns.map((col) => (
-                  <td key={col.key} className="px-2 py-1.5">
+                  <td key={col.key} className={`px-3 py-2 ${colWidthClass(col)}`}>
                     <textarea
-                      rows={2}
+                      rows={3}
                       value={newRowData[col.key] ?? ""}
                       onChange={(e) =>
                         setNewRowData((prev) => ({ ...prev, [col.key]: e.target.value }))
                       }
-                      className="w-44 rounded border border-brand-500 bg-surface px-2 py-1 text-xs text-ink"
+                      className="w-full min-w-[200px] rounded border border-brand-500 bg-surface px-2.5 py-1.5 text-xs text-ink"
                     />
                   </td>
                 ))}
@@ -303,9 +317,9 @@ export default function TestCaseSheetPage() {
               filteredRows.map((row) => {
                 const isEditing = editingRowId === row.id;
                 return (
-                  <tr key={row.id} className="hover:bg-surface-alt/50">
-                    <td className="sticky left-0 bg-white dark:bg-navy-900 px-3 py-2.5 text-muted">{row.row_index}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                  <tr key={row.id} className="hover:bg-surface-alt/50 align-top">
+                    <td className="sticky left-0 bg-white dark:bg-navy-900 px-3 py-3 text-muted">{row.row_index}</td>
+                    <td className="whitespace-nowrap px-3 py-3">
                       <span
                         className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                           STATUS_BADGE[row.execution_status] || STATUS_BADGE["Not Run"]
@@ -314,7 +328,7 @@ export default function TestCaseSheetPage() {
                         {row.execution_status}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3 py-3">
                       {row.linked_defect_id ? (
                         <Link
                           to={`/defects/${row.linked_defect_id}`}
@@ -328,19 +342,19 @@ export default function TestCaseSheetPage() {
                       )}
                     </td>
                     {sheet.columns.map((col) => (
-                      <td key={col.key} className="px-3 py-2 text-ink">
+                      <td key={col.key} className={`px-3.5 py-3 text-ink ${colWidthClass(col)}`}>
                         {isEditing ? (
                           <textarea
-                            rows={2}
+                            rows={3}
                             value={editData[col.key] ?? ""}
                             onChange={(e) =>
                               setEditData((prev) => ({ ...prev, [col.key]: e.target.value }))
                             }
-                            className="w-44 rounded border border-brand-500 bg-surface px-2 py-1 text-xs text-ink"
+                            className="w-full min-w-[200px] rounded border border-brand-500 bg-surface px-2.5 py-1.5 text-xs text-ink"
                           />
                         ) : (
                           <div
-                            className="max-w-xs whitespace-pre-wrap break-words"
+                            className="whitespace-pre-wrap break-words leading-relaxed"
                             title={String(row.data?.[col.key] ?? "")}
                           >
                             {String(row.data?.[col.key] ?? "")}
