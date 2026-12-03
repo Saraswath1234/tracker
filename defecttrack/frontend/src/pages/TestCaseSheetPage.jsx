@@ -135,7 +135,9 @@ export default function TestCaseSheetPage() {
     setDeleting(true);
     try {
       await testCaseService.deleteRow(deleteTarget.id);
-      setRows((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      setRows((prev) =>
+        prev.filter((r) => r.id !== deleteTarget.id).map((r, i) => ({ ...r, row_index: i + 1 }))
+      );
       setDeleteTarget(null);
       showToast("Row deleted.", "success");
     } catch (err) {

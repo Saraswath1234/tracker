@@ -640,8 +640,17 @@ def delete_sheet_row(db: Session, row_id: int) -> None:
     row = db.get(TestCaseRow, row_id)
     if not row:
         raise HTTPException(404, "Test case row not found.")
-    sheet = db.get(TestCaseSheet, row.sheet_id)
+    sheet_id = row.sheet_id
+    sheet = db.get(TestCaseSheet, sheet_id)
     db.delete(row)
-    if sheet and (sheet.row_count or 0) > 0:
-        sheet.row_count = sheet.row_count - 1
+    db.flush()
+    remaining = db.scalars(
+        select(TestCaseRow)
+        .where(TestCaseRow.sheet_id == sheet_id)
+        .order_by(TestCaseRow.row_index.asc(), TestCaseRow.id.asc())
+    ).all()
+    for idx, r in enumerate(remaining, start=1):
+        r.row_index = idx
+    if sheet:
+        sheet.row_count = len(remaining)
     db.commit()
