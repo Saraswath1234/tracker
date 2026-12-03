@@ -14,7 +14,7 @@ from app.models.project import Project, ProjectMember
 from app.models.test_case import TestCaseRow, TestCaseSheet, TestCaseWorkbook
 from app.models.user import Role, User
 from app.services import history_service, notification_service
-from app.services.defect_service import next_defect_code
+from app.services.defect_service import _resequence_project_defects, next_defect_code
 
 
 def _find_col_value(data: dict[str, Any], *candidates: str) -> str:
@@ -537,7 +537,10 @@ def execute_test_case_row(
         d = db.get(Defect, row.linked_defect_id)
         row.linked_defect_id = None
         if d:
+            pid = d.project_id
             db.delete(d)
+            db.flush()
+            _resequence_project_defects(db, pid)
 
     db.commit()
     db.refresh(row)
