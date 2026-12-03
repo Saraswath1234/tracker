@@ -10,10 +10,9 @@ export function ColorBadge({ name, color }) {
   const c = /^#[0-9A-Fa-f]{6}$/.test(color || "") ? color : "#6B7A8C";
   return (
     <span
-      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium"
+      className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium"
       style={{ backgroundColor: tint(c, 0.14), border: `1px solid ${tint(c, 0.35)}`, color: "rgb(var(--color-ink))" }}
     >
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c }} aria-hidden />
       {name}
     </span>
   );
