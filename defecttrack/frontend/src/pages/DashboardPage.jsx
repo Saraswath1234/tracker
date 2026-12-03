@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 import { ProjectFilter } from "../components/ui/Form";
 import { EmptyState, ErrorBanner, Spinner } from "../components/ui/States";
 import { useAppData } from "../context/AppDataContext";
+import { useAuth } from "../context/AuthContext";
 import { useAsync } from "../hooks/useAsync";
 import { analyticsService } from "../services/dataService";
 import { testCaseService } from "../services/testCaseService";
@@ -62,16 +63,31 @@ function ChartCard({ title, children, empty, className = "" }) {
 }
 
 function KpiCard({ to, label, count, color, suffix = "" }) {
+  const content = (
+    <>
+      <span className="block text-sm font-medium text-muted">{label}</span>
+      <p className="mt-2.5 text-3xl font-bold tracking-tight tabular-nums" style={{ color }}>
+        {suffix ? `${Number(count).toFixed(2)}${suffix}` : <AnimatedNumber value={count} />}
+      </p>
+    </>
+  );
+  if (!to) {
+    return (
+      <div
+        className="rounded-xl border border-line border-l-4 bg-white p-5 shadow-sm"
+        style={{ borderLeftColor: color }}
+      >
+        {content}
+      </div>
+    );
+  }
   return (
     <Link
       to={to}
       className="group rounded-xl border border-line border-l-4 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow"
       style={{ borderLeftColor: color }}
     >
-      <span className="block text-sm font-medium text-muted">{label}</span>
-      <p className="mt-2.5 text-3xl font-bold tracking-tight tabular-nums" style={{ color }}>
-        {suffix ? `${Number(count).toFixed(2)}${suffix}` : <AnimatedNumber value={count} />}
-      </p>
+      {content}
     </Link>
   );
 }
@@ -87,7 +103,10 @@ const tooltipItemStyle = { color: "rgb(var(--color-ink))" };
 const axisTick = { fontSize: 12, fill: "rgb(var(--color-muted))" };
 
 export default function DashboardPage() {
+  const { user } = useAuth();
   const { projectId, selectedProject, statusByName } = useAppData();
+  const isDeveloper = !user?.is_admin && user?.role?.code === "DEVELOPER";
+  const tcLink = isDeveloper ? null : (pid_or_all => (pid_or_all ? `/test-cases?project_id=${pid_or_all}` : "/test-cases"));
   const pid = projectId === "all" ? null : projectId;
   const { data, loading, error, reload } = useAsync(() => analyticsService.dashboard(pid), [pid]);
   const { data: tcMetrics } = useAsync(() => testCaseService.getMetrics(pid), [pid]);
@@ -151,12 +170,12 @@ export default function DashboardPage() {
       <section aria-labelledby="tc-metrics-h" className="mb-6">
         <h2 id="tc-metrics-h" className="mb-3 text-sm font-semibold text-ink">Test Case Execution Metrics</h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Total Test Cases" count={tcMetrics?.total_test_cases ?? 0} color="#2C5BD6" />
-          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Executed Test Cases" count={tcMetrics?.executed_test_cases ?? 0} color="#6366F1" />
-          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Passed Test Cases" count={tcMetrics?.passed_test_cases ?? 0} color="#16A34A" />
-          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="Failed Test Cases" count={tcMetrics?.failed_test_cases ?? 0} color="#DC2626" />
-          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="EDR" count={tcMetrics?.edr ?? 0} suffix="%" color="#EA580C" />
-          <KpiCard to={pid ? `/test-cases?project_id=${pid}` : "/test-cases"} label="FTPR" count={tcMetrics?.ftpr ?? 0} suffix="%" color="#0D9488" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Total Test Cases" count={tcMetrics?.total_test_cases ?? 0} color="#2C5BD6" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Executed Test Cases" count={tcMetrics?.executed_test_cases ?? 0} color="#6366F1" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Passed Test Cases" count={tcMetrics?.passed_test_cases ?? 0} color="#16A34A" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Failed Test Cases" count={tcMetrics?.failed_test_cases ?? 0} color="#DC2626" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="EDR" count={tcMetrics?.edr ?? 0} suffix="%" color="#EA580C" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="FTPR" count={tcMetrics?.ftpr ?? 0} suffix="%" color="#0D9488" />
         </div>
       </section>
 
