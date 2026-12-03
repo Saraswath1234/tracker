@@ -150,6 +150,18 @@ export default function DashboardPage() {
         </div>
       )}
 
+      <section aria-labelledby="tc-metrics-h" className="mb-6">
+        <h2 id="tc-metrics-h" className="mb-3 text-sm font-semibold text-ink">Test Case Execution Metrics</h2>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Total Test Cases" count={tcMetrics?.total_test_cases ?? 0} color="#2C5BD6" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Executed Test Cases" count={tcMetrics?.executed_test_cases ?? 0} color="#6366F1" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Passed Test Cases" count={tcMetrics?.passed_test_cases ?? 0} color="#16A34A" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="Failed Test Cases" count={tcMetrics?.failed_test_cases ?? 0} color="#DC2626" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="EDR" count={tcMetrics?.edr ?? 0} suffix="%" color="#EA580C" />
+          <KpiCard to={tcLink ? tcLink(pid) : null} label="FTPR" count={tcMetrics?.ftpr ?? 0} suffix="%" color="#0D9488" />
+        </div>
+      </section>
+
       {/* A. Defect summary KPI cards: light tinted boxes with vertical accent bar & bold animated numbers */}
       <section aria-labelledby="summary-h" className="mb-6">
         <h2 id="summary-h" className="sr-only">Defect summary</h2>
@@ -164,18 +176,6 @@ export default function DashboardPage() {
               color={st.color}
             />
           ))}
-        </div>
-      </section>
-
-      <section aria-labelledby="tc-metrics-h" className="mb-6">
-        <h2 id="tc-metrics-h" className="mb-3 text-sm font-semibold text-ink">Test Case Execution Metrics</h2>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="Total Test Cases" count={tcMetrics?.total_test_cases ?? 0} color="#2C5BD6" />
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="Executed Test Cases" count={tcMetrics?.executed_test_cases ?? 0} color="#6366F1" />
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="Passed Test Cases" count={tcMetrics?.passed_test_cases ?? 0} color="#16A34A" />
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="Failed Test Cases" count={tcMetrics?.failed_test_cases ?? 0} color="#DC2626" />
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="EDR" count={tcMetrics?.edr ?? 0} suffix="%" color="#EA580C" />
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="FTPR" count={tcMetrics?.ftpr ?? 0} suffix="%" color="#0D9488" />
         </div>
       </section>
 
