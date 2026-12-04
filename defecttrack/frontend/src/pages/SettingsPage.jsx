@@ -365,7 +365,7 @@ export default function SettingsPage() {
   const tabs = TABS.filter((t) => hasPermission(t.permission));
   return (
     <>
-      <PageHeader title="Settings" description="Business rules for BugLens. Everything here is stored in the database, not in code." />
+      <PageHeader title="Settings" description="Business rules for TestMatrix. Everything here is stored in the database, not in code." />
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       <ErrorBanner message={error} onRetry={reload} />
       {loading && !data ? <Spinner /> : data && <Comp key={tab} data={data} reload={reload} />}

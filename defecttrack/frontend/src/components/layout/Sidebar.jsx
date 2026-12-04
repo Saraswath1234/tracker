@@ -11,7 +11,7 @@ export function Logo({ light = true, subtitle }) {
         <path d="M9 16.5l4.5 4.5L23 11.5" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <div className="leading-tight">
-        <span className={`block text-[17px] font-semibold tracking-tight ${light ? "text-white" : "text-ink"}`}>BugLens</span>
+        <span className={`block text-[17px] font-semibold tracking-tight ${light ? "text-white" : "text-ink"}`}>TestMatrix</span>
         {subtitle && <span className={`hidden text-[10px] font-medium tracking-wider sm:block ${light ? "text-navy-300" : "text-muted"}`}>{subtitle}</span>}
       </div>
     </div>
