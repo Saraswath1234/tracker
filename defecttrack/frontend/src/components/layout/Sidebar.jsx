@@ -3,17 +3,15 @@ import { NavLink } from "react-router-dom";
 import { NAV_ITEMS } from "../../config/navigation";
 import { useAuth } from "../../context/AuthContext";
 
-export function Logo({ light = true, subtitle = "Centralized Test & Defect Management" }) {
+export function Logo({ light = true }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="inline-flex w-fit items-center rounded-lg bg-white px-2.5 py-1 shadow-sm">
+    <div className="flex items-center gap-3">
+      <div className="inline-flex shrink-0 items-center rounded-lg bg-white px-2 py-1 shadow-sm">
         <img src="/logo.jpg" alt="TestMatrix" className="h-7 w-auto object-contain" />
       </div>
-      {subtitle && (
-        <span className={`text-[11px] font-medium leading-tight ${light ? "text-navy-200" : "text-muted"}`}>
-          {subtitle}
-        </span>
-      )}
+      <span className={`text-[17px] font-semibold tracking-tight ${light ? "text-white" : "text-ink"}`}>
+        TestMatrix
+      </span>
     </div>
   );
 }
