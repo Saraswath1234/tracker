@@ -29,7 +29,7 @@ export function AppDataProvider({ children }) {
       const [l, p, pub] = await Promise.all([
         lookupService.lookups(),
         lookupService.accessibleProjects(),
-        settingsService.public().catch(() => null),
+        settingsService.publicSettings().catch(() => null),
       ]);
       setLookups(l);
       setProjects(p);
