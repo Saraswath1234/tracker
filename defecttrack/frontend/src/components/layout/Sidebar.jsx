@@ -3,17 +3,17 @@ import { NavLink } from "react-router-dom";
 import { NAV_ITEMS } from "../../config/navigation";
 import { useAuth } from "../../context/AuthContext";
 
-export function Logo({ light = true, subtitle }) {
+export function Logo({ light = true, subtitle = "Centralized Test & Defect Management" }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <svg viewBox="0 0 32 32" className="h-8 w-8 shrink-0" aria-hidden>
-        <rect width="32" height="32" rx="7" fill={light ? "#2C5BD6" : "#15233F"} />
-        <path d="M9 16.5l4.5 4.5L23 11.5" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <div className="leading-tight">
-        <span className={`block text-[17px] font-semibold tracking-tight ${light ? "text-white" : "text-ink"}`}>TestMatrix</span>
-        {subtitle && <span className={`hidden text-[10px] font-medium tracking-wider sm:block ${light ? "text-navy-300" : "text-muted"}`}>{subtitle}</span>}
+    <div className="flex flex-col gap-1.5">
+      <div className="inline-flex w-fit items-center rounded-lg bg-white px-2.5 py-1 shadow-sm">
+        <img src="/logo.jpg" alt="TestMatrix" className="h-7 w-auto object-contain" />
       </div>
+      {subtitle && (
+        <span className={`text-[11px] font-medium leading-tight ${light ? "text-navy-200" : "text-muted"}`}>
+          {subtitle}
+        </span>
+      )}
     </div>
   );
 }
