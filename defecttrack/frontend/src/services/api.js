@@ -51,7 +51,7 @@ export async function request(path, { method = "GET", body, headers = {}, raw = 
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError("Can't reach the DefectTrack server. Check that the backend is running.", 0);
+    throw new ApiError("Can't reach the BugLens server. Check that the backend is running.", 0);
   }
   if (res.status === 401 && token) {
     tokenStore.clear();
