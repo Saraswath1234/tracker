@@ -76,6 +76,32 @@ class AiFeatures(BaseModel):
     enabled: bool
 
 
+class SeverityItem(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    color: str = Field(pattern=HEX)
+    sort_order: int = Field(ge=0, le=999)
+    is_active: bool = True
+
+
+class SeveritiesIn(BaseModel):
+    severities: list[SeverityItem]
+
+    @field_validator("severities")
+    @classmethod
+    def check_severities(cls, items: list[SeverityItem]):
+        seen = set()
+        for item in items:
+            key = item.name.strip().lower()
+            if not key:
+                raise ValueError("Severity name cannot be empty.")
+            if key in seen:
+                raise ValueError(f"Duplicate severity '{item.name.strip()}'.")
+            seen.add(key)
+        if not any(i.is_active for i in items):
+            raise ValueError("At least one severity must stay active.")
+        return items
+
+
 APP_SETTING_MODELS = {
     "reminders": Reminders, "notifications": Notifications, "defect_id_format": DefectIdFormat,
     "assignment_rules": AssignmentRules, "attachments": Attachments, "ai_features": AiFeatures,

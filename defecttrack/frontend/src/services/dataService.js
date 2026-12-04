@@ -58,6 +58,7 @@ export const settingsService = {
   all: () => api.get("/api/settings"),
   publicSettings: () => api.get("/api/settings/public"),
   savePriority: (p) => (p.id ? api.put(`/api/settings/priorities/${p.id}`, p) : api.post("/api/settings/priorities", p)),
+  saveSeverities: (severities) => api.put("/api/settings/severities", { severities }),
   saveStatus: (s) => (s.id ? api.put(`/api/settings/statuses/${s.id}`, s) : api.post("/api/settings/statuses", s)),
   saveWorkflow: (transitions) => api.put("/api/settings/workflow", { transitions }),
   saveRolePermissions: (id, permissions) => api.put(`/api/settings/roles/${id}/permissions`, { permissions }),

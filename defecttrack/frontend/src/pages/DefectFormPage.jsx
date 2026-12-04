@@ -31,7 +31,7 @@ export default function DefectFormPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
-  const { priorities } = useAppData();
+  const { priorities, severities } = useAppData();
   const settings = useAsync(() => settingsService.publicSettings(), []);
   const existing = useAsync(() => (editing ? defectService.get(id) : Promise.resolve(null)), [id]);
   const pid = editing ? existing.data?.project.id : projectId;
@@ -178,12 +178,7 @@ export default function DefectFormPage() {
             </Field>
             <Field label="Severity">
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Severity">
-                {[
-                  { name: "Critical", color: "#dc2626" },
-                  { name: "High", color: "#ea580c" },
-                  { name: "Medium", color: "#ca8a04" },
-                  { name: "Low", color: "#16a34a" },
-                ].map((sv) => (
+                {severities.map((sv) => (
                   <label key={sv.name} className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-sm ${form.severity === sv.name ? "border-ink font-medium" : "border-line hover:bg-canvas"}`}>
                     <input type="radio" name="severity" className="sr-only" value={sv.name} checked={form.severity === sv.name} onChange={set("severity")} />
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: sv.color }} />{sv.name}

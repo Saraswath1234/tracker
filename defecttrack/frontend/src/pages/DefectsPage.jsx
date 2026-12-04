@@ -63,7 +63,7 @@ export default function DefectsPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const { hasPermission } = useAuth();
-  const { priorities, statuses, projects, projectId: topProject, setProjectId } = useAppData();
+  const { priorities, statuses, severities, projects, projectId: topProject, setProjectId } = useAppData();
   // Text filters are typed into local state and written to the URL after a short pause.
   const [texts, setTexts] = useState(() => Object.fromEntries(TEXT_FILTERS.map((k) => [k, params.get(k) || ""])));
   const debounced = useDebounce(texts);
@@ -198,8 +198,8 @@ export default function DefectsPage() {
             onChange={(e) => update({ severity: e.target.value })}
           >
             <option value="">All severities</option>
-            {["Critical", "High", "Medium", "Low"].map((s) => (
-              <option key={s} value={s}>{s}</option>
+            {severities.map((s) => (
+              <option key={s.name} value={s.name}>{s.name}</option>
             ))}
           </select>
           {select("status_id", "All status", statuses)}

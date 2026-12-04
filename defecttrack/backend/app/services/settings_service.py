@@ -12,6 +12,12 @@ DEFAULTS: dict[str, Any] = {
     "notifications": {"email_enabled": False, "events": {}},
     "attachments": {"max_size_mb": 10, "allowed_types": ["image/png", "image/jpeg", "image/gif", "image/webp"]},
     "environments": ["Development", "QA", "Staging", "UAT", "Production"],
+    "severities": [
+        {"name": "Critical", "color": "#DC2626", "sort_order": 1, "is_active": True},
+        {"name": "High", "color": "#EA580C", "sort_order": 2, "is_active": True},
+        {"name": "Medium", "color": "#CA8A04", "sort_order": 3, "is_active": True},
+        {"name": "Low", "color": "#16A34A", "sort_order": 4, "is_active": True},
+    ],
     "assignment_rules": {"testers_can_assign_developer": True},
     "ai_features": {"enabled": False},
 }

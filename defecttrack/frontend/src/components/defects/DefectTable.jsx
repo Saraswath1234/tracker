@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { PriorityBadge, StatusBadge } from "../ui/Badge";
+import { PriorityBadge, SeverityBadge, StatusBadge } from "../ui/Badge";
 import { SortHeader, TableShell, Th, rowClass, theadClass } from "../ui/Table";
 import { fmtDate } from "../../utils/format";
 
@@ -66,7 +66,7 @@ export default function DefectTable({
             <td className="px-4 py-3 text-muted">{d.module_name || "—"}</td>
             <td className="px-4 py-3"><span className="line-clamp-2">{d.summary}</span></td>
             <td className="px-4 py-3"><PriorityBadge name={d.priority.name} /></td>
-            <td className="px-4 py-3">{d.severity ? <PriorityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
+            <td className="px-4 py-3">{d.severity ? <SeverityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
             <td className="px-4 py-3"><StatusBadge name={d.status.name} /></td>
             <td className="whitespace-nowrap px-4 py-3">{d.developer_name || <span className="text-muted">Not set</span>}</td>
             <td className="whitespace-nowrap px-4 py-3">{d.tester_name || <span className="text-muted">—</span>}</td>

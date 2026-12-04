@@ -10,7 +10,7 @@ from app.middleware.auth import get_current_user, require_permission
 from app.models import ApplicationSetting, Defect, Priority, Role, Status, User, WorkflowTransition
 from app.scheduler.jobs import send_reminders
 from app.schemas.settings import (
-    APP_SETTING_MODELS, PriorityIn, RolePermissionsIn, StatusCreate, StatusIn, WorkflowIn,
+    APP_SETTING_MODELS, PriorityIn, RolePermissionsIn, SeveritiesIn, StatusCreate, StatusIn, WorkflowIn,
 )
 from app.services import email_service
 from app.services.settings_service import get_setting, set_setting
@@ -31,7 +31,7 @@ def _s(s: Status) -> dict:
 @router.get("/public")
 def public(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     """Settings every signed-in user needs (defect form options)."""
-    return {k: get_setting(db, k) for k in ("environments", "assignment_rules", "attachments", "ai_features")}
+    return {k: get_setting(db, k) for k in ("environments", "severities", "assignment_rules", "attachments", "ai_features")}
 
 
 @router.get("")
@@ -40,6 +40,7 @@ def all_settings(db: Session = Depends(get_db), _: User = Depends(admin)):
     app_values = {r.key: get_setting(db, r.key) for r in rows}
     return {
         "priorities": [_p(p) for p in db.scalars(select(Priority).order_by(Priority.sort_order))],
+        "severities": get_setting(db, "severities"),
         "statuses": [_s(s) for s in db.scalars(select(Status).order_by(Status.is_active.desc(), Status.sort_order))],
         "transitions": [{"id": t.id, "from_status_id": t.from_status_id, "to_status_id": t.to_status_id,
                          "allowed_roles": t.allowed_roles, "requires_comment": t.requires_comment}
@@ -62,6 +63,17 @@ def add_priority(body: PriorityIn, db: Session = Depends(get_db), _: User = Depe
     return _p(p)
 
 
+@router.put("/severities")
+def save_severities(body: SeveritiesIn, db: Session = Depends(get_db), user: User = Depends(admin)):
+    items = sorted(
+        [{"name": s.name.strip(), "color": s.color.upper(), "sort_order": s.sort_order, "is_active": s.is_active} for s in body.severities],
+        key=lambda x: x["sort_order"],
+    )
+    set_setting(db, "severities", items, user.id)
+    db.commit()
+    return items
+
+
 @router.put("/priorities/{pid}")
 def update_priority(pid: int, body: PriorityIn, db: Session = Depends(get_db), _: User = Depends(admin)):
     p = db.get(Priority, pid)
@@ -75,6 +87,17 @@ def update_priority(pid: int, body: PriorityIn, db: Session = Depends(get_db), _
         setattr(p, k, v.strip() if isinstance(v, str) else v)
     db.commit()
     return _p(p)
+
+
+@router.put("/severities")
+def save_severities(body: SeveritiesIn, db: Session = Depends(get_db), user: User = Depends(admin)):
+    items = sorted(
+        [{"name": s.name.strip(), "color": s.color.upper(), "sort_order": s.sort_order, "is_active": s.is_active} for s in body.severities],
+        key=lambda x: x["sort_order"],
+    )
+    set_setting(db, "severities", items, user.id)
+    db.commit()
+    return items
 
 
 @router.post("/statuses", status_code=201)

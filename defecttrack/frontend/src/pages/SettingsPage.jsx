@@ -14,7 +14,7 @@ import { defectService, projectService, settingsService } from "../services/data
 import { fmtDateTime } from "../utils/format";
 
 const TABS = [
-  { id: "priorities", label: "Priorities and SLA" }, { id: "statuses", label: "Status" }, { id: "workflow", label: "Workflow rules" },
+  { id: "priorities", label: "Priorities and SLA" }, { id: "severities", label: "Severity" }, { id: "statuses", label: "Status" }, { id: "workflow", label: "Workflow rules" },
   { id: "notifications", label: "Notifications and reminders" }, { id: "defects", label: "Defect IDs and form" },
   { id: "roles", label: "Roles and permissions" }, { id: "projects", label: "Modules and prefixes" },
   { id: "deleted", label: "Deleted records", permission: "records.delete" },
@@ -84,6 +84,36 @@ function PrioritiesTab({ data, reload }) {
         </table>
       </div>
       <Button variant="ghost" icon={Plus} className="mt-3" onClick={() => setRows((r) => [...r, { name: "", color: "#6B7A8C", sla_days: 5, sort_order: r.length + 1, is_active: true }])}>Add priority</Button>
+    </Panel>
+  );
+}
+
+function SeveritiesTab({ data, reload }) {
+  const { refresh } = useAppData();
+  const [rows, setRows] = useState(data.severities || []);
+  const [busy, save] = useSaver(async () => { await reload({ quiet: true }); refresh(); });
+  useEffect(() => setRows(data.severities || []), [data.severities]);
+  const edit = (i, k, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  return (
+    <Panel title="Severity" description="Colours and options appear on the defect form, filters, and defect table badges.">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[600px] text-sm">
+          <thead className="text-xs text-muted"><tr><th className="pb-2 text-left font-medium">Name</th><th className="pb-2 text-left font-medium">Preview</th><th className="pb-2 text-left font-medium">Colour</th><th className="pb-2 text-left font-medium">Order</th><th className="pb-2 text-left font-medium">Active</th><th /></tr></thead>
+          <tbody>
+            {rows.map((sv, i) => (
+              <tr key={i} className="border-t border-line">
+                <td className="py-2 pr-3"><input className="input py-1.5" value={sv.name} onChange={(e) => edit(i, "name", e.target.value)} aria-label="Severity name" /></td>
+                <td className="py-2 pr-3"><ColorBadge name={sv.name || "Severity"} color={sv.color} /></td>
+                <td className="py-2 pr-3"><ColorInput value={sv.color} onChange={(v) => edit(i, "color", v)} label={sv.name} /></td>
+                <td className="py-2 pr-3"><input type="number" min={0} className="input w-20 py-1.5" value={sv.sort_order} onChange={(e) => edit(i, "sort_order", Number(e.target.value))} aria-label="Order" /></td>
+                <td className="py-2 pr-3"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={sv.is_active} onChange={(e) => edit(i, "is_active", e.target.checked)} aria-label="Active" /></td>
+                <td className="py-2 text-right"><Button variant="secondary" icon={Save} loading={busy === i} onClick={() => save(i, () => settingsService.saveSeverities(rows), `${sv.name || "Severity"} saved.`)}>Save</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Button variant="ghost" icon={Plus} className="mt-3" onClick={() => setRows((r) => [...r, { name: "", color: "#6B7A8C", sort_order: r.length + 1, is_active: true }])}>Add severity</Button>
     </Panel>
   );
 }
@@ -331,7 +361,7 @@ export default function SettingsPage() {
   const { hasPermission } = useAuth();
   const [tab, setTab] = useState("priorities");
   const { data, loading, error, reload } = useAsync(() => settingsService.all(), []);
-  const Comp = { priorities: PrioritiesTab, statuses: StatusesTab, workflow: WorkflowTab, notifications: NotificationsTab, defects: DefectsTab, roles: RolesTab, projects: ProjectsTab, deleted: DeletedTab }[tab];
+  const Comp = { priorities: PrioritiesTab, severities: SeveritiesTab, statuses: StatusesTab, workflow: WorkflowTab, notifications: NotificationsTab, defects: DefectsTab, roles: RolesTab, projects: ProjectsTab, deleted: DeletedTab }[tab];
   const tabs = TABS.filter((t) => hasPermission(t.permission));
   return (
     <>

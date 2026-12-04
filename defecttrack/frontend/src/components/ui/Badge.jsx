@@ -23,6 +23,11 @@ export function PriorityBadge({ name }) {
   return <ColorBadge name={name} color={priorityByName[name]?.color} />;
 }
 
+export function SeverityBadge({ name }) {
+  const { severityByName, priorityByName } = useAppData();
+  return <ColorBadge name={name} color={severityByName?.[name]?.color || priorityByName[name]?.color} />;
+}
+
 export function StatusBadge({ name }) {
   const { statusByName } = useAppData();
   return <ColorBadge name={name} color={statusByName[name]?.color} />;
