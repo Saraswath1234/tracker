@@ -52,18 +52,18 @@ export default function DefectTable({
               />
             </Th>
           )}
-          <SortHeader label="Defect ID" field="defect_code" {...sp} />
-          {showProject && <SortHeader label="Project" field="project" {...sp} className="min-w-[150px]" />}
-          <SortHeader label="Module" field="module" {...sp} className="min-w-[200px]" />
-          <SortHeader label="Summary" field="summary" {...sp} className="min-w-[360px]" />
-          <SortHeader label="Priority" field="priority" {...sp} />
-          <SortHeader label="Severity" field="severity" {...sp} />
-          <SortHeader label="Status" field="status" {...sp} />
-          <SortHeader label="Developer" field="developer" {...sp} className="min-w-[150px]" />
-          <SortHeader label="Tester" field="tester" {...sp} className="min-w-[190px]" />
-          <SortHeader label="Created" field="created_at" {...sp} className="min-w-[115px]" />
-          <SortHeader label="Updated" field="updated_at" {...sp} className="min-w-[115px]" />
-          <Th>Details</Th>
+          <SortHeader label="Defect ID" field="defect_code" {...sp} className="min-w-[130px] px-5" />
+          {showProject && <SortHeader label="Project" field="project" {...sp} className="min-w-[150px] px-5" />}
+          <SortHeader label="Module" field="module" {...sp} className="min-w-[220px] px-5 text-center" />
+          <SortHeader label="Summary" field="summary" {...sp} className="min-w-[380px] px-5" />
+          <SortHeader label="Priority" field="priority" {...sp} className="min-w-[110px] px-4" />
+          <SortHeader label="Severity" field="severity" {...sp} className="min-w-[110px] px-4" />
+          <SortHeader label="Status" field="status" {...sp} className="min-w-[140px] px-4" />
+          <SortHeader label="Developer" field="developer" {...sp} className="min-w-[160px] px-5" />
+          <SortHeader label="Tester" field="tester" {...sp} className="min-w-[200px] px-5" />
+          <SortHeader label="Created" field="created_at" {...sp} className="min-w-[125px] px-4" />
+          <SortHeader label="Updated" field="updated_at" {...sp} className="min-w-[125px] px-4" />
+          <Th className="px-5">Details</Th>
         </tr>
       </thead>
       <tbody className={loading ? "opacity-60" : ""}>
@@ -80,7 +80,7 @@ export default function DefectTable({
                 />
               </td>
             )}
-            <td className="whitespace-nowrap border-b border-line px-4 py-3 font-semibold text-ink">
+            <td className="whitespace-nowrap border-b border-line px-5 py-3.5 font-semibold text-ink">
               <span className="inline-flex items-center gap-1.5">
                 {d.is_new && <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" title="Not opened yet" aria-hidden="true" />}
                 <span>{d.defect_code}</span>
@@ -91,11 +91,11 @@ export default function DefectTable({
                 )}
               </span>
             </td>
-            {showProject && <td className="whitespace-nowrap border-b border-line px-4 py-3 text-ink">{d.project.name}</td>}
+            {showProject && <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink">{d.project.name}</td>}
             {moduleSpans[idx] > 0 && (
               <td
                 rowSpan={moduleSpans[idx]}
-                className={`whitespace-nowrap border-b border-line px-4 py-3 align-middle font-medium text-ink ${
+                className={`whitespace-nowrap border-b border-line px-5 py-3.5 align-middle font-medium text-ink ${
                   moduleSpans[idx] > 1 ? "bg-canvas/70" : ""
                 }`}
               >
@@ -109,17 +109,17 @@ export default function DefectTable({
                 </div>
               </td>
             )}
-            <td className="min-w-[360px] max-w-[460px] border-b border-line px-4 py-3 text-ink">
+            <td className="min-w-[380px] max-w-[480px] border-b border-line px-5 py-3.5 text-ink">
               <span className="block truncate" title={d.summary}>{d.summary}</span>
             </td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3"><PriorityBadge name={d.priority.name} /></td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3">{d.severity ? <SeverityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3"><StatusBadge name={d.status.name} /></td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3 text-ink/90">{d.developer_name || <span className="text-muted">Not set</span>}</td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3 text-ink/90">{d.tester_name || <span className="text-muted">—</span>}</td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3 text-muted">{fmtDate(d.created_at)}</td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3 text-muted">{fmtDate(d.updated_at)}</td>
-            <td className="whitespace-nowrap border-b border-line px-4 py-3">
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5"><PriorityBadge name={d.priority.name} /></td>
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5">{d.severity ? <SeverityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5"><StatusBadge name={d.status.name} /></td>
+            <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink/90">{d.developer_name || <span className="text-muted">Not set</span>}</td>
+            <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink/90">{d.tester_name || <span className="text-muted">—</span>}</td>
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5 text-muted">{fmtDate(d.created_at)}</td>
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5 text-muted">{fmtDate(d.updated_at)}</td>
+            <td className="whitespace-nowrap border-b border-line px-5 py-3.5">
               <Link
                 to={`/defects/${d.id}`}
                 className="text-sm font-medium text-brand-600 underline underline-offset-2 hover:text-brand-700"
