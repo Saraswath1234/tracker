@@ -95,10 +95,8 @@ export default function DefectTable({
             {moduleSpans[idx] > 0 && (
               <td
                 rowSpan={moduleSpans[idx]}
-                className={`whitespace-nowrap border-b border-line px-4 py-3 align-middle ${
-                  moduleSpans[idx] > 1
-                    ? "bg-canvas/70 font-medium text-ink"
-                    : "text-ink/80"
+                className={`whitespace-nowrap border-b border-line px-4 py-3 align-middle font-medium text-ink ${
+                  moduleSpans[idx] > 1 ? "bg-canvas/70" : ""
                 }`}
               >
                 <div className={`flex items-center gap-2 ${moduleSpans[idx] > 1 ? "justify-center" : "justify-between"}`}>
