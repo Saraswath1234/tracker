@@ -13,7 +13,7 @@ export default function AppLayout() {
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
       <div className="lg:pl-60">
         <TopNav onMenu={() => setMenuOpen(true)} />
-        <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
+        <main className="w-full px-4 py-6 sm:px-6 lg:py-6">
           {error && <div className="mb-6"><ErrorBanner message={error} onRetry={refresh} /></div>}
           <Outlet />
         </main>

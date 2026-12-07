@@ -1,30 +1,70 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 
+function startColumnResize(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const th = e.currentTarget.closest("th");
+  if (!th) return;
+  const startX = e.clientX;
+  const startWidth = th.getBoundingClientRect().width;
+  const onMove = (ev) => {
+    const next = Math.max(60, Math.round(startWidth + (ev.clientX - startX)));
+    th.style.width = `${next}px`;
+    th.style.minWidth = `${next}px`;
+    th.style.maxWidth = `${next}px`;
+  };
+  const onUp = () => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+}
+
+function ResizeHandle() {
+  return (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      onMouseDown={startColumnResize}
+      onClick={(e) => e.stopPropagation()}
+      title="Drag to resize column"
+      className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize select-none hover:bg-brand-500/40"
+    />
+  );
+}
+
 export function SortHeader({ label, field, sort, order, onSort, className = "" }) {
   const active = sort === field;
   const Icon = !active ? ArrowUpDown : order === "asc" ? ArrowUp : ArrowDown;
   return (
-    <th className={`whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`} aria-sort={active ? (order === "asc" ? "ascending" : "descending") : "none"}>
+    <th className={`relative whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`} aria-sort={active ? (order === "asc" ? "ascending" : "descending") : "none"}>
       <button onClick={() => onSort(field)} className="inline-flex items-center gap-1.5 font-bold text-ink hover:text-brand-600">
         {label}<Icon className={`h-3.5 w-3.5 ${active ? "text-brand-600" : "text-muted opacity-60"}`} />
       </button>
+      <ResizeHandle />
     </th>
   );
 }
 
 export function Th({ children, className = "" }) {
-  return <th className={`whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`}>{children}</th>;
+  return (
+    <th className={`relative whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`}>
+      {children}
+      <ResizeHandle />
+    </th>
+  );
 }
 
 export function TableShell({ children, className = "" }) {
   return (
-    <div className={`max-h-[68vh] overflow-auto ${className}`}>
+    <div className={`overflow-x-auto ${className}`}>
       <table className="w-max min-w-full text-sm">{children}</table>
     </div>
   );
 }
 
-export const theadClass = "sticky top-0 z-20 border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink shadow-sm";
+export const theadClass = "border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink";
 export const rowClass = "border-b border-line last:border-0 transition-colors hover:bg-canvas/60";
 
 export function Pagination({ page, pageSize, total, onPage, onPageSize }) {
