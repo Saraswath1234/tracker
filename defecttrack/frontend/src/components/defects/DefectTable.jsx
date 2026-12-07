@@ -97,7 +97,7 @@ export default function DefectTable({
                 rowSpan={moduleSpans[idx]}
                 className={`whitespace-nowrap border-b border-line px-4 py-3 align-middle ${
                   moduleSpans[idx] > 1
-                    ? "border-x border-line bg-canvas/70 font-medium text-ink"
+                    ? "bg-canvas/70 font-medium text-ink"
                     : "text-ink/80"
                 }`}
               >

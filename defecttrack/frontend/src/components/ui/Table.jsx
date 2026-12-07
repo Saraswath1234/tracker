@@ -38,7 +38,7 @@ export function SortHeader({ label, field, sort, order, onSort, className = "" }
   const active = sort === field;
   const Icon = !active ? ArrowUpDown : order === "asc" ? ArrowUp : ArrowDown;
   return (
-    <th className={`relative whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`} aria-sort={active ? (order === "asc" ? "ascending" : "descending") : "none"}>
+    <th className={`relative whitespace-nowrap border-r border-line last:border-r-0 px-4 py-3.5 text-left font-bold text-ink ${className}`} aria-sort={active ? (order === "asc" ? "ascending" : "descending") : "none"}>
       <button onClick={() => onSort(field)} className="inline-flex items-center gap-1.5 font-bold text-ink hover:text-brand-600">
         {label}<Icon className={`h-3.5 w-3.5 ${active ? "text-brand-600" : "text-muted opacity-60"}`} />
       </button>
@@ -49,7 +49,7 @@ export function SortHeader({ label, field, sort, order, onSort, className = "" }
 
 export function Th({ children, className = "" }) {
   return (
-    <th className={`relative whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`}>
+    <th className={`relative whitespace-nowrap border-r border-line last:border-r-0 px-4 py-3.5 text-left font-bold text-ink ${className}`}>
       {children}
       <ResizeHandle />
     </th>
@@ -59,7 +59,7 @@ export function Th({ children, className = "" }) {
 export function TableShell({ children, className = "" }) {
   return (
     <div className={`overflow-x-auto ${className}`}>
-      <table className="w-max min-w-full text-sm">{children}</table>
+      <table className="w-max min-w-full border-collapse text-sm [&_th]:border-r [&_th]:border-line [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-line [&_td:last-child]:border-r-0">{children}</table>
     </div>
   );
 }
