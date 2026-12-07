@@ -16,16 +16,16 @@ export function Th({ children, className = "" }) {
   return <th className={`whitespace-nowrap px-4 py-3.5 text-left font-bold text-ink ${className}`}>{children}</th>;
 }
 
-export function TableShell({ children }) {
+export function TableShell({ children, className = "" }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">{children}</table>
+    <div className={`max-h-[68vh] overflow-auto ${className}`}>
+      <table className="w-full min-w-[720px] border-collapse text-sm">{children}</table>
     </div>
   );
 }
 
-export const theadClass = "border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink";
-export const rowClass = "border-b border-line last:border-0 hover:bg-canvas/60";
+export const theadClass = "sticky top-0 z-20 border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink shadow-sm";
+export const rowClass = "border-b border-line last:border-0 transition-colors hover:bg-brand-500/[0.04]";
 
 export function Pagination({ page, pageSize, total, onPage, onPageSize }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));

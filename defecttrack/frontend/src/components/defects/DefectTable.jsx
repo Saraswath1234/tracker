@@ -54,8 +54,8 @@ export default function DefectTable({
           )}
           <SortHeader label="Defect ID" field="defect_code" {...sp} />
           {showProject && <SortHeader label="Project" field="project" {...sp} />}
-          <SortHeader label="Module" field="module" {...sp} />
-          <SortHeader label="Summary" field="summary" {...sp} className="min-w-[180px]" />
+          <SortHeader label="Module" field="module" {...sp} className="min-w-[155px]" />
+          <SortHeader label="Summary" field="summary" {...sp} className="min-w-[230px]" />
           <SortHeader label="Priority" field="priority" {...sp} />
           <SortHeader label="Severity" field="severity" {...sp} />
           <SortHeader label="Status" field="status" {...sp} />
@@ -63,12 +63,15 @@ export default function DefectTable({
           <SortHeader label="Tester" field="tester" {...sp} />
           <SortHeader label="Created" field="created_at" {...sp} />
           <SortHeader label="Updated" field="updated_at" {...sp} />
-          <Th>Details</Th>
+          <Th className="sticky right-0 z-30 border-l border-line bg-canvas text-center">Details</Th>
         </tr>
       </thead>
       <tbody className={loading ? "opacity-60" : ""}>
         {displayItems.map((d, idx) => (
-          <tr key={d.id} className={rowClass}>
+          <tr
+            key={d.id}
+            className={`${rowClass} ${idx > 0 && moduleSpans[idx] > 0 ? "border-t-2 border-t-line" : ""}`}
+          >
             {selectable && (
               <td className="px-4 py-3">
                 <input
@@ -80,7 +83,7 @@ export default function DefectTable({
                 />
               </td>
             )}
-            <td className="whitespace-nowrap px-4 py-3 font-medium text-ink">
+            <td className="whitespace-nowrap px-4 py-3 font-semibold text-ink">
               {d.defect_code}
               {d.is_new && (
                 <span className="ml-1.5 inline-flex items-center rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
@@ -88,31 +91,40 @@ export default function DefectTable({
                 </span>
               )}
             </td>
-            {showProject && <td className="px-4 py-3">{d.project.name}</td>}
+            {showProject && <td className="px-4 py-3 text-ink">{d.project.name}</td>}
             {moduleSpans[idx] > 0 && (
               <td
                 rowSpan={moduleSpans[idx]}
-                className={`px-4 py-3 align-middle ${
+                className={`min-w-[155px] max-w-[210px] px-4 py-3 align-middle ${
                   moduleSpans[idx] > 1
-                    ? "border-x border-line bg-surface-alt/40 font-medium text-ink"
-                    : "text-muted"
+                    ? "border-x border-line border-l-2 border-l-brand-500 bg-brand-500/[0.04] font-medium text-ink"
+                    : "text-ink/80"
                 }`}
               >
-                {d.module_name || "—"}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="leading-snug">{d.module_name || "—"}</span>
+                  {moduleSpans[idx] > 1 && (
+                    <span className="shrink-0 rounded-full bg-brand-500/15 px-2 py-0.5 text-[11px] font-semibold text-brand-600">
+                      {moduleSpans[idx]}
+                    </span>
+                  )}
+                </div>
               </td>
             )}
-            <td className="px-4 py-3"><span className="line-clamp-2">{d.summary}</span></td>
+            <td className="min-w-[230px] max-w-[340px] px-4 py-3 text-ink">
+              <span className="line-clamp-2 leading-snug">{d.summary}</span>
+            </td>
             <td className="px-4 py-3"><PriorityBadge name={d.priority.name} /></td>
             <td className="px-4 py-3">{d.severity ? <SeverityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
             <td className="px-4 py-3"><StatusBadge name={d.status.name} /></td>
-            <td className="whitespace-nowrap px-4 py-3">{d.developer_name || <span className="text-muted">Not set</span>}</td>
-            <td className="whitespace-nowrap px-4 py-3">{d.tester_name || <span className="text-muted">—</span>}</td>
+            <td className="whitespace-nowrap px-4 py-3 text-ink/90">{d.developer_name || <span className="text-muted">Not set</span>}</td>
+            <td className="whitespace-nowrap px-4 py-3 text-ink/90">{d.tester_name || <span className="text-muted">—</span>}</td>
             <td className="whitespace-nowrap px-4 py-3 text-muted">{fmtDate(d.created_at)}</td>
             <td className="whitespace-nowrap px-4 py-3 text-muted">{fmtDate(d.updated_at)}</td>
-            <td className="whitespace-nowrap px-4 py-3">
+            <td className="sticky right-0 z-10 whitespace-nowrap border-l border-line bg-surface px-4 py-3 text-center">
               <Link
                 to={`/defects/${d.id}`}
-                className="text-sm font-medium text-brand-600 underline underline-offset-2 hover:text-brand-700"
+                className="inline-flex items-center rounded-md border border-brand-500/30 bg-brand-500/10 px-2.5 py-1 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-600 hover:text-white"
               >
                 View
               </Link>
