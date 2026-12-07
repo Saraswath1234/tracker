@@ -15,6 +15,13 @@ const STATUS_BADGE = {
   "Not Run": "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
 
+const displayColLabel = (col) => {
+  const label = String(col?.label || "").trim();
+  if (/^module$/i.test(label)) return "Requirement";
+  if (/^feature\s*\/\s*components?$/i.test(label)) return "Sub Features";
+  return label;
+};
+
 const orderColumns = (columns = []) => {
   const isExpected = (c) => /expected\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
   const isActual = (c) => /actual\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
@@ -301,7 +308,7 @@ export default function TestCaseSheetPage() {
               <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">Linked Defect</th>
               {orderColumns(sheet.columns).map((col) => (
                 <th key={col.key} className={`whitespace-nowrap px-3.5 py-2.5 font-semibold text-ink ${colWidthClass(col)}`}>
-                  {col.label}
+                  {displayColLabel(col)}
                 </th>
               ))}
               <th className="sticky right-0 z-30 border-l border-line bg-slate-100 dark:bg-navy-800 px-3 py-2.5 text-right font-semibold text-ink">
@@ -471,7 +478,7 @@ export default function TestCaseSheetPage() {
             <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-md border border-line bg-surface-alt/40 p-3 text-xs">
               {sheet.columns.map((col) => (
                 <div key={col.key} className="grid grid-cols-3 gap-2 border-b border-line/60 pb-1 last:border-0 last:pb-0">
-                  <div className="font-semibold text-muted">{col.label}</div>
+                  <div className="font-semibold text-muted">{displayColLabel(col)}</div>
                   <div className="col-span-2 whitespace-pre-wrap break-words text-ink">
                     {String(execRow.data?.[col.key] ?? "") || <span className="text-muted">—</span>}
                   </div>
