@@ -301,12 +301,12 @@ export default function DefectDetailsPage() {
                 const mine = c.author.id === user.id;
                 const replies = repliesByParent.get(c.id) || [];
                 const cardClass = isReply
-                  ? `w-fit max-w-[92%] rounded-xl border px-3 py-2.5 ${
+                  ? `w-fit max-w-[90%] rounded-xl border px-3 py-2.5 ${
                       mine
                         ? "ml-auto rounded-tr-sm border-brand-200 bg-brand-50/70"
                         : "mr-auto rounded-tl-sm border-line bg-white"
                     }`
-                  : `w-full max-w-[82%] rounded-2xl border p-3.5 ${
+                  : `w-fit max-w-[75%] rounded-2xl border p-3.5 ${
                       mine
                         ? "ml-auto rounded-tr-sm border-brand-200 bg-brand-50/60"
                         : "mr-auto rounded-tl-sm border-line bg-canvas/40"
