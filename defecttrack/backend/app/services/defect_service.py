@@ -384,8 +384,6 @@ def _apply_transition(db: Session, user: User, d: Defect, to_status_id: int, com
     elif old.is_closed:
         d.closed_at = None
     history_service.record(db, d, user, action, "Status", old.name, target.name, note=comment)
-    if comment:
-        db.add(DefectComment(defect_id=d.id, author_id=user.id, body=comment))
     _claim_developer_on_response(db, user, d)
     db.flush()
     db.refresh(d)
@@ -644,11 +642,22 @@ def pending_retest(db: Session, user: User, project_id: int | None) -> list[Pend
     dev_comments = {}
     for c in db.scalars(
         select(DefectComment)
-        .where(DefectComment.defect_id.in_(ids))
+        .where(DefectComment.defect_id.in_(ids), DefectComment.is_deleted.is_(False))
         .order_by(DefectComment.created_at, DefectComment.id)
     ):
         if c.body and c.body.strip():
             dev_comments[c.defect_id] = c.body.strip()
+    for h in db.scalars(
+        select(DefectHistory)
+        .where(
+            DefectHistory.defect_id.in_(ids),
+            DefectHistory.action == "STATUS_CHANGED",
+            DefectHistory.new_value == "Ready for Retest",
+        )
+        .order_by(DefectHistory.created_at, DefectHistory.id)
+    ):
+        if h.note and h.note.strip():
+            dev_comments[h.defect_id] = h.note.strip()
     return [
         to_list_item(
             d, PendingRetestItem,
