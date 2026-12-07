@@ -786,49 +786,49 @@ export default function TestCasesPage() {
                 </div>
 
                 {/* Editable Table */}
-                <div className="max-h-[70vh] overflow-auto rounded-lg border border-line bg-surface">
-                  <table className="min-w-max w-full divide-y divide-line text-left text-xs">
-                    <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-navy-800 shadow-sm">
+                <div className="overflow-x-auto rounded-xl border border-line bg-white">
+                  <table className="w-max min-w-full border-collapse text-left text-sm [&_th]:border-r [&_th]:border-line [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-line [&_td:last-child]:border-r-0">
+                    <thead className="border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink">
                       <tr>
-                        <th className="sticky left-0 z-30 bg-slate-100 dark:bg-navy-800 px-3 py-2.5 font-semibold text-muted">
+                        <th className="whitespace-nowrap px-4 py-3.5 font-bold text-ink">
                           #
                         </th>
-                        <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">
+                        <th className="whitespace-nowrap px-4 py-3.5 font-bold text-ink">
                           Linked Defect
                         </th>
                         {orderColumns(activeSheet.columns).map((col) => (
                           <th
                             key={col.key}
-                            className={`whitespace-nowrap px-3.5 py-2.5 font-semibold text-ink ${colWidthClass(col)}`}
+                            className={`whitespace-nowrap px-4 py-3.5 font-bold text-ink ${colWidthClass(col)}`}
                           >
                             {displayColLabel(col)}
                           </th>
                         ))}
-                        <th className="sticky right-0 z-30 border-l border-line bg-slate-100 dark:bg-navy-800 px-3 py-2.5 text-right font-semibold text-ink">
+                        <th className="whitespace-nowrap px-4 py-3.5 text-center font-bold text-ink">
                           Actions
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
+                    <tbody className="divide-y divide-line bg-white">
                       {addingRow && (
-                        <tr className="bg-brand-500/5 align-top">
-                          <td className="sticky left-0 bg-white dark:bg-navy-900 px-3 py-2 text-muted">
+                        <tr className="bg-brand-50/40 align-top">
+                          <td className="whitespace-nowrap px-4 py-3.5 text-muted">
                             New
                           </td>
-                          <td className="px-3 py-2 text-muted">—</td>
+                          <td className="whitespace-nowrap px-4 py-3.5 text-muted">—</td>
                           {orderColumns(activeSheet.columns).map((col) => (
-                            <td key={col.key} className={`px-3 py-2 ${colWidthClass(col)}`}>
+                            <td key={col.key} className={`px-4 py-3.5 ${colWidthClass(col)}`}>
                               <textarea
                                 rows={3}
                                 value={newRowData[col.key] ?? ""}
                                 onChange={(e) =>
                                   setNewRowData((prev) => ({ ...prev, [col.key]: e.target.value }))
                                 }
-                                className="w-full min-w-[200px] rounded border border-brand-500 bg-surface px-2.5 py-1.5 text-xs text-ink"
+                                className="w-full min-w-[200px] rounded border border-brand-500 bg-white px-2.5 py-1.5 text-xs text-ink"
                               />
                             </td>
                           ))}
-                          <td className="sticky right-0 whitespace-nowrap border-l border-line bg-white dark:bg-navy-900 px-3 py-2 text-right">
+                          <td className="whitespace-nowrap px-4 py-3.5 text-center">
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
@@ -863,11 +863,11 @@ export default function TestCasesPage() {
                         filteredRows.map((row) => {
                           const isEditing = editingRowId === row.id;
                           return (
-                            <tr key={row.id} className="hover:bg-surface-alt/50 align-top">
-                              <td className="sticky left-0 bg-white dark:bg-navy-900 px-3 py-3 text-muted">
+                            <tr key={row.id} className="align-top transition-colors hover:bg-canvas/60">
+                              <td className="whitespace-nowrap px-4 py-3.5 text-muted">
                                 {row.row_index}
                               </td>
-                              <td className="whitespace-nowrap px-3 py-3">
+                              <td className="whitespace-nowrap px-4 py-3.5">
                                 {row.linked_defect_id ? (
                                   <Link
                                     to={`/defects/${row.linked_defect_id}`}
@@ -881,7 +881,7 @@ export default function TestCasesPage() {
                                 )}
                               </td>
                               {orderColumns(activeSheet.columns).map((col) => (
-                                <td key={col.key} className={`px-3.5 py-3 text-ink ${colWidthClass(col)}`}>
+                                <td key={col.key} className={`px-4 py-3.5 text-ink ${colWidthClass(col)}`}>
                                   {isEditing ? (
                                     <textarea
                                       rows={3}
@@ -892,7 +892,7 @@ export default function TestCasesPage() {
                                           [col.key]: e.target.value,
                                         }))
                                       }
-                                      className="w-full min-w-[200px] rounded border border-brand-500 bg-surface px-2.5 py-1.5 text-xs text-ink"
+                                      className="w-full min-w-[200px] rounded border border-brand-500 bg-white px-2.5 py-1.5 text-xs text-ink"
                                     />
                                   ) : (
                                     <div
@@ -904,7 +904,7 @@ export default function TestCasesPage() {
                                   )}
                                 </td>
                               ))}
-                              <td className="sticky right-0 whitespace-nowrap border-l border-line bg-white dark:bg-navy-900 px-3 py-2.5 text-right">
+                              <td className="whitespace-nowrap px-4 py-3.5 text-center">
                                 {isEditing ? (
                                   <div className="inline-flex items-center gap-1">
                                     <button

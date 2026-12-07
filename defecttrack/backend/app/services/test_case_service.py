@@ -460,7 +460,9 @@ def get_sheet_detail(db: Session, sheet_id: int) -> dict[str, Any]:
     defect_ids = [r.linked_defect_id for r in rows if r.linked_defect_id]
     defect_codes: dict[int, str] = {}
     if defect_ids:
-        for d_id, d_code in db.execute(select(Defect.id, Defect.defect_code).where(Defect.id.in_(defect_ids))).all():
+        for d_id, d_code in db.execute(
+            select(Defect.id, Defect.defect_code).where(Defect.id.in_(defect_ids), Defect.is_deleted.is_(False))
+        ).all():
             defect_codes[d_id] = d_code
 
     rows_out = [
@@ -474,7 +476,7 @@ def get_sheet_detail(db: Session, sheet_id: int) -> dict[str, Any]:
             "comments": r.comments,
             "executed_by": r.executed_by,
             "executed_at": r.executed_at,
-            "linked_defect_id": r.linked_defect_id,
+            "linked_defect_id": r.linked_defect_id if r.linked_defect_id in defect_codes else None,
             "linked_defect_code": defect_codes.get(r.linked_defect_id) if r.linked_defect_id else None,
         }
         for r in rows
