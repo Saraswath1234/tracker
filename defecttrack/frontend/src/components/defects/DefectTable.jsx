@@ -11,6 +11,19 @@ export default function DefectTable({
   const sp = { sort, order, onSort };
   const selectable = Array.isArray(selectedIds) && onToggle && onToggleAll;
   const allSelected = selectable && items.length > 0 && items.every((d) => selectedIds.includes(d.id));
+
+  // Merge consecutive rows that share the same non-empty Module into a common spanned cell.
+  const moduleSpans = items.map((d, idx) => {
+    const mod = (d.module_name || "").trim().toLowerCase();
+    if (!mod) return 1;
+    if (idx > 0 && (items[idx - 1].module_name || "").trim().toLowerCase() === mod) return 0;
+    let count = 1;
+    while (idx + count < items.length && (items[idx + count].module_name || "").trim().toLowerCase() === mod) {
+      count += 1;
+    }
+    return count;
+  });
+
   return (
     <TableShell>
       <thead className={theadClass}>
@@ -41,7 +54,7 @@ export default function DefectTable({
         </tr>
       </thead>
       <tbody className={loading ? "opacity-60" : ""}>
-        {items.map((d) => (
+        {items.map((d, idx) => (
           <tr key={d.id} className={rowClass}>
             {selectable && (
               <td className="px-4 py-3">
@@ -63,7 +76,18 @@ export default function DefectTable({
               )}
             </td>
             {showProject && <td className="px-4 py-3">{d.project.name}</td>}
-            <td className="px-4 py-3 text-muted">{d.module_name || "—"}</td>
+            {moduleSpans[idx] > 0 && (
+              <td
+                rowSpan={moduleSpans[idx]}
+                className={`px-4 py-3 align-middle ${
+                  moduleSpans[idx] > 1
+                    ? "border-x border-line bg-surface-alt/40 font-medium text-ink"
+                    : "text-muted"
+                }`}
+              >
+                {d.module_name || "—"}
+              </td>
+            )}
             <td className="px-4 py-3"><span className="line-clamp-2">{d.summary}</span></td>
             <td className="px-4 py-3"><PriorityBadge name={d.priority.name} /></td>
             <td className="px-4 py-3">{d.severity ? <SeverityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>

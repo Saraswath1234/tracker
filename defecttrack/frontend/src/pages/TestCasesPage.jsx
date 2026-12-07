@@ -50,6 +50,18 @@ function getEffectiveStatus(row) {
   return row.execution_status || "Not Run";
 }
 
+const orderColumns = (columns = []) => {
+  const isExpected = (c) => /expected\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
+  const isActual = (c) => /actual\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
+  const expIdx = columns.findIndex(isExpected);
+  const actIdx = columns.findIndex(isActual);
+  if (expIdx === -1 || actIdx === -1 || actIdx === expIdx + 1) return columns;
+  const actCol = columns[actIdx];
+  const withoutAct = columns.filter((_, i) => i !== actIdx);
+  const newExpIdx = withoutAct.findIndex(isExpected);
+  return [...withoutAct.slice(0, newExpIdx + 1), actCol, ...withoutAct.slice(newExpIdx + 1)];
+};
+
 const colWidthClass = (col) => {
   const name = `${col?.label || ""} ${col?.key || ""}`.toLowerCase();
   if (/step|scenario|expected|actual|precondition|description|comment|note|remark/.test(name)) {
@@ -749,7 +761,7 @@ export default function TestCasesPage() {
                         <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">
                           Linked Defect
                         </th>
-                        {activeSheet.columns.map((col) => (
+                        {orderColumns(activeSheet.columns).map((col) => (
                           <th
                             key={col.key}
                             className={`whitespace-nowrap px-3.5 py-2.5 font-semibold text-ink ${colWidthClass(col)}`}
@@ -769,7 +781,7 @@ export default function TestCasesPage() {
                             New
                           </td>
                           <td className="px-3 py-2 text-muted">—</td>
-                          {activeSheet.columns.map((col) => (
+                          {orderColumns(activeSheet.columns).map((col) => (
                             <td key={col.key} className={`px-3 py-2 ${colWidthClass(col)}`}>
                               <textarea
                                 rows={3}
@@ -833,7 +845,7 @@ export default function TestCasesPage() {
                                   <span className="text-muted">—</span>
                                 )}
                               </td>
-                              {activeSheet.columns.map((col) => (
+                              {orderColumns(activeSheet.columns).map((col) => (
                                 <td key={col.key} className={`px-3.5 py-3 text-ink ${colWidthClass(col)}`}>
                                   {isEditing ? (
                                     <textarea

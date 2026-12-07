@@ -15,6 +15,18 @@ const STATUS_BADGE = {
   "Not Run": "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
 
+const orderColumns = (columns = []) => {
+  const isExpected = (c) => /expected\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
+  const isActual = (c) => /actual\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
+  const expIdx = columns.findIndex(isExpected);
+  const actIdx = columns.findIndex(isActual);
+  if (expIdx === -1 || actIdx === -1 || actIdx === expIdx + 1) return columns;
+  const actCol = columns[actIdx];
+  const withoutAct = columns.filter((_, i) => i !== actIdx);
+  const newExpIdx = withoutAct.findIndex(isExpected);
+  return [...withoutAct.slice(0, newExpIdx + 1), actCol, ...withoutAct.slice(newExpIdx + 1)];
+};
+
 const colWidthClass = (col) => {
   const name = `${col?.label || ""} ${col?.key || ""}`.toLowerCase();
   if (/step|scenario|expected|actual|precondition|description|comment|note|remark/.test(name)) {
@@ -259,7 +271,7 @@ export default function TestCaseSheetPage() {
               <th className="sticky left-0 z-30 bg-slate-100 dark:bg-navy-800 px-3 py-2.5 font-semibold text-muted">#</th>
               <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">Execution</th>
               <th className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink">Linked Defect</th>
-              {sheet.columns.map((col) => (
+              {orderColumns(sheet.columns).map((col) => (
                 <th key={col.key} className={`whitespace-nowrap px-3.5 py-2.5 font-semibold text-ink ${colWidthClass(col)}`}>
                   {col.label}
                 </th>
@@ -275,7 +287,7 @@ export default function TestCaseSheetPage() {
                 <td className="sticky left-0 bg-surface px-3 py-2 text-muted">New</td>
                 <td className="px-3 py-2 text-muted">Not Run</td>
                 <td className="px-3 py-2 text-muted">—</td>
-                {sheet.columns.map((col) => (
+                {orderColumns(sheet.columns).map((col) => (
                   <td key={col.key} className={`px-3 py-2 ${colWidthClass(col)}`}>
                     <textarea
                       rows={3}
@@ -343,7 +355,7 @@ export default function TestCaseSheetPage() {
                         <span className="text-muted">—</span>
                       )}
                     </td>
-                    {sheet.columns.map((col) => (
+                    {orderColumns(sheet.columns).map((col) => (
                       <td key={col.key} className={`px-3.5 py-3 text-ink ${colWidthClass(col)}`}>
                         {isEditing ? (
                           <textarea
