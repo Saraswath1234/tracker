@@ -12,13 +12,26 @@ export default function DefectTable({
   const selectable = Array.isArray(selectedIds) && onToggle && onToggleAll;
   const allSelected = selectable && items.length > 0 && items.every((d) => selectedIds.includes(d.id));
 
+  // When on default order or Module sort, group same-module defects together (preserving first-seen order)
+  // so all defects of a module share one common Module cell.
+  const displayItems = (() => {
+    if (sort && sort !== "updated_at" && sort !== "module") return items;
+    const groups = new Map();
+    for (const d of items) {
+      const key = (d.module_name || "").trim().toLowerCase() || `__empty_${d.id}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(d);
+    }
+    return Array.from(groups.values()).flat();
+  })();
+
   // Merge consecutive rows that share the same non-empty Module into a common spanned cell.
-  const moduleSpans = items.map((d, idx) => {
+  const moduleSpans = displayItems.map((d, idx) => {
     const mod = (d.module_name || "").trim().toLowerCase();
     if (!mod) return 1;
-    if (idx > 0 && (items[idx - 1].module_name || "").trim().toLowerCase() === mod) return 0;
+    if (idx > 0 && (displayItems[idx - 1].module_name || "").trim().toLowerCase() === mod) return 0;
     let count = 1;
-    while (idx + count < items.length && (items[idx + count].module_name || "").trim().toLowerCase() === mod) {
+    while (idx + count < displayItems.length && (displayItems[idx + count].module_name || "").trim().toLowerCase() === mod) {
       count += 1;
     }
     return count;
@@ -54,7 +67,7 @@ export default function DefectTable({
         </tr>
       </thead>
       <tbody className={loading ? "opacity-60" : ""}>
-        {items.map((d, idx) => (
+        {displayItems.map((d, idx) => (
           <tr key={d.id} className={rowClass}>
             {selectable && (
               <td className="px-4 py-3">
