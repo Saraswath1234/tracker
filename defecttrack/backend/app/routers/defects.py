@@ -141,7 +141,7 @@ def retest(defect_id: int, body: RetestIn, db: Session = Depends(get_db), user: 
 
 @router.post("/defects/{defect_id}/comments", response_model=CommentOut, status_code=201)
 def comment(defect_id: int, body: CommentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return svc.add_comment(db, user, defect_id, body.body)
+    return svc.add_comment(db, user, defect_id, body.body, parent_id=body.parent_id, mention_ids=body.mention_ids)
 
 
 @router.post("/defects/{defect_id}/attachments", response_model=list[AttachmentOut], status_code=201)

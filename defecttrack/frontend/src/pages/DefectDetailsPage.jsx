@@ -1,5 +1,5 @@
-import { Check, CheckCircle2, ExternalLink, Pencil, Send, Trash2, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AtSign, Check, CheckCircle2, ExternalLink, Pencil, Reply, Send, Trash2, X, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AttachmentGallery, ScreenshotPicker } from "../components/defects/Screenshots";
 import { DELETE_DEFECT_MESSAGE } from "../components/defects/DefectTable";
@@ -12,7 +12,7 @@ import { ErrorBanner, Spinner } from "../components/ui/States";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { useAsync } from "../hooks/useAsync";
-import { defectService } from "../services/dataService";
+import { defectService, userService } from "../services/dataService";
 import { fmtDateTime, initials } from "../utils/format";
 
 function Section({ title, children, action }) {
@@ -37,17 +37,51 @@ function Info({ label, children }) {
 
 const Prose = ({ text }) => (text ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p> : <p className="text-sm text-muted">Not provided.</p>);
 
+function renderCommentBody(text, team) {
+  if (!text) return null;
+  const names = [...new Set(team.map((u) => u.full_name).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!names.length) return text;
+  const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(@(?:${escaped.join("|")}))`, "gi");
+  return text.split(re).map((part, i) =>
+    part.startsWith("@") && names.some((n) => `@${n}`.toLowerCase() === part.toLowerCase())
+      ? <span key={i} className="rounded bg-brand-50 px-1 py-0.5 font-medium text-brand-700">{part}</span>
+      : part
+  );
+}
+
 export default function DefectDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
   const { data: d, loading, error, setData, reload } = useAsync(() => defectService.get(id), [id]);
+  const teamReq = useAsync(() => userService.options(), []);
+  const team = teamReq.data || [];
   useEffect(() => {
     if (d?.id) window.dispatchEvent(new Event("defecttrack:changed"));
   }, [d?.id]);
   const [dialog, setDialog] = useState(null);
+  useEffect(() => {
+    if (!d?.id) return;
+    const refreshLive = () => {
+      if (document.visibilityState === "visible" && !dialog) reload({ quiet: true });
+    };
+    const timer = setInterval(refreshLive, 4000);
+    window.addEventListener("focus", refreshLive);
+    document.addEventListener("visibilitychange", refreshLive);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshLive);
+      document.removeEventListener("visibilitychange", refreshLive);
+    };
+  }, [d?.id, dialog, reload]);
   const [comment, setComment] = useState("");
+  const [replyTo, setReplyTo] = useState(null);
+  const [mentionIds, setMentionIds] = useState([]);
+  const [mentionMatch, setMentionMatch] = useState(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const commentRef = useRef(null);
   const [posting, setPosting] = useState(false);
   const [newFiles, setNewFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
@@ -82,11 +116,75 @@ export default function DefectDetailsPage() {
     } catch (err) { toast.error(err.message); }
     setSendingRetest(false);
   };
+  const mentionCandidates = mentionMatch
+    ? team.filter((u) => u.id !== user.id && `${u.full_name} ${u.email || ""}`.toLowerCase().includes(mentionMatch.query.toLowerCase())).slice(0, 6)
+    : [];
+
+  const updateMentionState = (val, pos) => {
+    const before = val.slice(0, pos ?? val.length);
+    const m = before.match(/(^|\s)@([^\s@]*)$/);
+    if (m) {
+      setMentionMatch({ start: before.length - m[2].length - 1, end: before.length, query: m[2] });
+      setMentionIdx(0);
+    } else {
+      setMentionMatch(null);
+    }
+  };
+
+  const insertMention = (member) => {
+    if (!mentionMatch) return;
+    const inserted = `@${member.full_name} `;
+    const next = comment.slice(0, mentionMatch.start) + inserted + comment.slice(mentionMatch.end);
+    const nextCursor = mentionMatch.start + inserted.length;
+    setComment(next);
+    setMentionIds((ids) => (ids.includes(member.id) ? ids : [...ids, member.id]));
+    setMentionMatch(null);
+    requestAnimationFrame(() => {
+      commentRef.current?.focus();
+      commentRef.current?.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
+  const triggerTagButton = () => {
+    const el = commentRef.current;
+    const pos = el?.selectionStart ?? comment.length;
+    const prefix = pos > 0 && !/\s/.test(comment[pos - 1]) ? " @" : "@";
+    const next = comment.slice(0, pos) + prefix + comment.slice(pos);
+    const nextPos = pos + prefix.length;
+    setComment(next);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(nextPos, nextPos);
+      updateMentionState(next, nextPos);
+    });
+  };
+
+  const startReply = (c) => {
+    setReplyTo(c);
+    requestAnimationFrame(() => commentRef.current?.focus());
+  };
+
   const postComment = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!comment.trim()) return;
     setPosting(true);
-    try { await defectService.comment(d.id, comment.trim()); setComment(""); await reload({ quiet: true }); toast.success("Comment added."); }
+    try {
+      const activeMentionIds = mentionIds.filter((uid) => {
+        const m = team.find((u) => u.id === uid);
+        return m && comment.toLowerCase().includes(`@${m.full_name.toLowerCase()}`);
+      });
+      await defectService.comment(d.id, comment.trim(), {
+        parent_id: replyTo?.id ?? null,
+        mention_ids: activeMentionIds,
+      });
+      setComment("");
+      setReplyTo(null);
+      setMentionIds([]);
+      setMentionMatch(null);
+      await reload({ quiet: true });
+      window.dispatchEvent(new Event("defecttrack:changed"));
+      toast.success(replyTo ? "Reply sent." : "Comment added.");
+    }
     catch (err) { toast.error(err.message); }
     setPosting(false);
   };
@@ -198,31 +296,134 @@ export default function DefectDetailsPage() {
             </div>
           </Section>
 
-          <Section title={`Comments (${d.comments.length})`}>
-            {d.comments.length === 0 && <p className="mb-4 text-sm text-muted">No comments yet.</p>}
-            <ul className="mb-5 space-y-4">
-              {d.comments.map((c) => (
-                <li key={c.id} className="flex gap-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-900 text-xs font-semibold text-white">{initials(c.author.full_name)}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm"><span className="font-medium">{c.author.full_name}</span> <span className="text-xs text-muted" title={fmtDateTime(c.created_at)}>· {fmtDateTime(c.created_at)}</span></p>
-                      {p.can_delete_comments && (
-                        <button onClick={() => setDialog({ kind: "comment", c })} className="rounded p-1 text-muted hover:bg-danger-50 hover:text-danger-600" aria-label="Delete comment" title="Delete comment">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+          <Section title={`Conversation (${d.comments.length})`} action={<span className="inline-flex items-center gap-1.5 text-xs text-success-600"><span className="h-1.5 w-1.5 rounded-full bg-success-600" />Live</span>}>
+            {d.comments.length === 0 && <p className="mb-4 text-sm text-muted">No comments yet. Type <span className="font-medium text-ink">@</span> to tag someone and start a conversation.</p>}
+            {(() => {
+              const byId = new Map(d.comments.map((c) => [c.id, c]));
+              const repliesByParent = new Map();
+              const roots = [];
+              d.comments.forEach((c) => {
+                if (c.parent_id && byId.has(c.parent_id)) {
+                  const arr = repliesByParent.get(c.parent_id) || [];
+                  arr.push(c);
+                  repliesByParent.set(c.parent_id, arr);
+                } else {
+                  roots.push(c);
+                }
+              });
+              const renderItem = (c, isReply = false) => {
+                const mine = c.author.id === user.id;
+                const replies = repliesByParent.get(c.id) || [];
+                return (
+                  <li key={c.id} className={isReply ? "" : "rounded-xl border border-line bg-canvas/30 p-3.5"}>
+                    <div className="flex gap-3">
+                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${mine ? "bg-brand-600 text-white" : "bg-navy-900 text-white"}`}>
+                        {initials(c.author.full_name)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm">
+                            <span className="font-medium">{c.author.full_name}</span>
+                            {mine && <span className="ml-1.5 rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">You</span>}
+                            <span className="ml-1.5 text-xs text-muted" title={fmtDateTime(c.created_at)}>· {fmtDateTime(c.created_at)}</span>
+                          </p>
+                          <div className="flex items-center gap-1">
+                            {p.can_comment && (
+                              <button
+                                type="button"
+                                onClick={() => startReply(c)}
+                                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-muted hover:bg-canvas hover:text-brand-600"
+                                title={`Reply to ${c.author.full_name}`}
+                              >
+                                <Reply className="h-3.5 w-3.5" />
+                                Reply
+                              </button>
+                            )}
+                            {p.can_delete_comments && (
+                              <button onClick={() => setDialog({ kind: "comment", c })} className="rounded p-1 text-muted hover:bg-danger-50 hover:text-danger-600" aria-label="Delete comment" title="Delete comment">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{renderCommentBody(c.body, team)}</p>
+                      </div>
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{c.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    {replies.length > 0 && (
+                      <ul className="ml-5 mt-3 space-y-2.5 border-l-2 border-brand-200 pl-3.5">
+                        {replies.map((r) => renderItem(r, true))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              };
+              return <ul className="mb-5 space-y-3">{roots.map((c) => renderItem(c, false))}</ul>;
+            })()}
             {p.can_comment && (
-              <form onSubmit={postComment} className="space-y-2">
+              <form onSubmit={postComment} className="relative space-y-2">
+                {replyTo && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-1.5 text-xs">
+                    <span className="min-w-0 truncate text-ink">
+                      Replying to <span className="font-semibold">{replyTo.author.full_name}</span>: <span className="text-muted">{replyTo.body}</span>
+                    </span>
+                    <button type="button" onClick={() => setReplyTo(null)} className="shrink-0 rounded p-0.5 text-muted hover:bg-white hover:text-ink" aria-label="Cancel reply">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+                {mentionMatch && mentionCandidates.length > 0 && (
+                  <div className="absolute bottom-full left-0 z-30 mb-1.5 w-72 max-w-full overflow-hidden rounded-xl border border-line bg-white shadow-lg">
+                    <p className="border-b border-line bg-canvas px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Tag team member</p>
+                    <ul className="max-h-48 overflow-y-auto py-1">
+                      {mentionCandidates.map((m, idx) => (
+                        <li key={m.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => { e.preventDefault(); insertMention(m); }}
+                            className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm ${idx === mentionIdx ? "bg-brand-50 text-brand-700" : "hover:bg-canvas"}`}
+                          >
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-navy-900 text-[10px] font-semibold text-white">{initials(m.full_name)}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium">{m.full_name}</span>
+                              {m.email && <span className="block truncate text-xs text-muted">{m.email}</span>}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <label htmlFor="new-comment" className="sr-only">Add a comment</label>
-                <textarea id="new-comment" rows={3} className="input" placeholder="Add a comment" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={10000} />
-                <Button type="submit" icon={Send} loading={posting} disabled={!comment.trim()}>Add comment</Button>
+                <textarea
+                  ref={commentRef}
+                  id="new-comment"
+                  rows={3}
+                  className="input"
+                  placeholder={replyTo ? `Reply to ${replyTo.author.full_name}… (type @ to tag someone)` : "Write a message… (type @ to tag someone)"}
+                  value={comment}
+                  onChange={(e) => { setComment(e.target.value); updateMentionState(e.target.value, e.target.selectionStart); }}
+                  onClick={(e) => updateMentionState(e.target.value, e.target.selectionStart)}
+                  onKeyDown={(e) => {
+                    if (mentionMatch && mentionCandidates.length > 0) {
+                      if (e.key === "ArrowDown") { e.preventDefault(); setMentionIdx((i) => (i + 1) % mentionCandidates.length); return; }
+                      if (e.key === "ArrowUp") { e.preventDefault(); setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length); return; }
+                      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); insertMention(mentionCandidates[mentionIdx] || mentionCandidates[0]); return; }
+                      if (e.key === "Escape") { e.preventDefault(); setMentionMatch(null); return; }
+                    }
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && comment.trim()) {
+                      e.preventDefault();
+                      postComment();
+                    }
+                  }}
+                  maxLength={10000}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Button type="submit" icon={Send} loading={posting} disabled={!comment.trim()}>{replyTo ? "Send reply" : "Send"}</Button>
+                    <Button type="button" variant="secondary" icon={AtSign} onClick={triggerTagButton}>Tag</Button>
+                  </div>
+                  <span className="text-xs text-muted">Type @ to tag · Ctrl+Enter to send</span>
+                </div>
               </form>
             )}
           </Section>

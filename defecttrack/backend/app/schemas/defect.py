@@ -78,6 +78,8 @@ class RetestIn(BaseModel):
 
 class CommentIn(BaseModel):
     body: str = Field(min_length=1, max_length=10000)
+    parent_id: int | None = None
+    mention_ids: list[int] = Field(default_factory=list)
 
     @field_validator("body")
     @classmethod
@@ -162,6 +164,7 @@ class AttachmentOut(ORMModel):
 
 class CommentOut(ORMModel):
     id: int
+    parent_id: int | None = None
     body: str
     author: UserRef
     created_at: datetime

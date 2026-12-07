@@ -509,6 +509,7 @@ def init_db_core(demo: bool = False) -> None:
     with SessionLocal() as db, db.begin():
         db.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS has_admin_access BOOLEAN NOT NULL DEFAULT false"))
         db.execute(text("ALTER TABLE defects ADD COLUMN IF NOT EXISTS severity VARCHAR(32) DEFAULT 'Medium'"))
+        db.execute(text("ALTER TABLE defect_comments ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES defect_comments(id) ON DELETE SET NULL"))
         seed_reference(db)
         seed_lead(db)
         run_migrations(db)

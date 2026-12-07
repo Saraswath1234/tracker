@@ -438,18 +438,51 @@ def retest(db: Session, user: User, defect_id: int, result: str, comments: str) 
 
 # ---------------------------------------------------------------- comments and attachments
 
-def add_comment(db: Session, user: User, defect_id: int, body: str) -> DefectComment:
+def add_comment(
+    db: Session, user: User, defect_id: int, body: str,
+    parent_id: int | None = None, mention_ids: list[int] | None = None,
+) -> DefectComment:
     if not user.has_permission(P.DEFECTS_COMMENT):
         raise HTTPException(403, "Your role can't comment.")
     d = get_defect(db, user, defect_id)
-    c = DefectComment(defect_id=d.id, author_id=user.id, body=body)
+    parent = None
+    if parent_id is not None:
+        parent = db.get(DefectComment, parent_id)
+        if parent is None or parent.is_deleted or parent.defect_id != d.id:
+            raise HTTPException(404, "Parent comment not found.")
+    c = DefectComment(defect_id=d.id, author_id=user.id, parent_id=parent_id, body=body)
     db.add(c)
     history_service.record(db, d, user, "COMMENTED", note=body[:1000])
     _claim_developer_on_response(db, user, d)
     d.updated_at = now()
     db.flush()
-    notification_service.notify(db, [*_developer_recipients(db, d), d.assigned_tester, d.created_by], "comment_added",
-                                f"New comment on {d.defect_code}", f"{user.full_name}: {body[:300]}", d, exclude=user)
+
+    snippet = body[:300]
+    active_users = list(db.scalars(select(User).where(User.is_active)).unique())
+    body_lower = body.lower()
+    want_ids = set(mention_ids or [])
+    mentioned = [
+        u for u in active_users
+        if u.id != user.id and (u.id in want_ids or f"@{u.full_name.lower()}" in body_lower)
+    ]
+    mentioned_ids = {u.id for u in mentioned}
+    if mentioned:
+        notification_service.notify(
+            db, mentioned, "comment_mentioned",
+            f"{user.full_name} mentioned you on {d.defect_code}", f"{user.full_name}: {snippet}", d, exclude=user,
+        )
+
+    reply_target = parent.author if (parent and parent.author and parent.author.id not in mentioned_ids and parent.author.id != user.id) else None
+    if reply_target:
+        notification_service.notify(
+            db, [reply_target], "comment_replied",
+            f"{user.full_name} replied to you on {d.defect_code}", f"{user.full_name}: {snippet}", d, exclude=user,
+        )
+
+    already_notified = mentioned_ids | ({reply_target.id} if reply_target else set())
+    others = [u for u in [*_developer_recipients(db, d), d.assigned_tester, d.created_by] if u and u.id not in already_notified]
+    notification_service.notify(db, others, "comment_added",
+                                f"New comment on {d.defect_code}", f"{user.full_name}: {snippet}", d, exclude=user)
     db.commit()
     db.refresh(c)
     return c

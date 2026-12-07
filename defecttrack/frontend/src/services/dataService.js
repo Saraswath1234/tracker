@@ -25,7 +25,7 @@ export const defectService = {
   removeComment: (cid) => api.del(`/api/comments/${cid}`),
   transition: (id, to_status_id, comment) => api.post(`/api/defects/${id}/transition`, { to_status_id, comment }),
   retest: (id, result, comments) => api.post(`/api/defects/${id}/retest`, { result, comments }),
-  comment: (id, body) => api.post(`/api/defects/${id}/comments`, { body }),
+  comment: (id, body, extra = {}) => api.post(`/api/defects/${id}/comments`, { body, ...extra }),
   upload: (id, files) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f, f.name));
