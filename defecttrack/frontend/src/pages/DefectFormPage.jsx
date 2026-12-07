@@ -44,12 +44,6 @@ export default function DefectFormPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (editing || !project.data) return;
-    const defaultDev = project.data.developers?.[0]?.full_name || "Developer";
-    setForm((f) => (f.developer_name ? f : { ...f, developer_name: defaultDev }));
-  }, [editing, project.data]);
-
-  useEffect(() => {
     const d = existing.data;
     if (!d) return;
     setForm({
@@ -191,9 +185,9 @@ export default function DefectFormPage() {
                 autoComplete="off" disabled={!canSetTester} />
             </Field>
             <Field label="Developer" error={errors.developer_name} htmlFor="f-developer_name"
-              hint={canSetDeveloper ? "Automatically assigned to the developer account." : "Automatically assigned to the developer account."}>
+              hint="Optional. Automatically filled with the name of the developer who responds.">
               <input id="f-developer_name" className={inputClass(errors.developer_name)} value={form.developer_name} onChange={set("developer_name")} maxLength={120}
-                autoComplete="off" disabled={!canSetDeveloper} />
+                placeholder="Set automatically on response" autoComplete="off" disabled={!canSetDeveloper} />
             </Field>
           </section>
           <div className="flex gap-2">

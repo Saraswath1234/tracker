@@ -214,7 +214,7 @@ def create_defect(db: Session, user: User, body: DefectCreate, commit: bool = Tr
     if body.developer_name and not _can_assign_developer(db, user, None):
         raise HTTPException(403, "Only a test lead can set the developer.")
     module = match_module(project, body.module_name)
-    dev = match_user(db, body.developer_name, DEVELOPER_ROLES) if body.developer_name else _default_developer(db, project.id)
+    dev = match_user(db, body.developer_name, DEVELOPER_ROLES) if body.developer_name else None
     tester = match_user(db, body.tester_name, TESTER_ROLES)
 
     d = Defect(
@@ -347,6 +347,18 @@ def deleted_defects(db: Session, user: User) -> list[Defect]:
 
 # ---------------------------------------------------------------- workflow
 
+def _claim_developer_on_response(db: Session, user: User, d: Defect) -> None:
+    """When a developer responds (status change, comment, or attachment), record them as the defect's developer."""
+    if _role(user) != "DEVELOPER":
+        return
+    if d.assigned_developer_id == user.id and d.developer_name == user.full_name:
+        return
+    old_name = d.developer_name
+    d.assigned_developer_id = user.id
+    d.developer_name = user.full_name
+    history_service.record(db, d, user, "ASSIGNMENT_CHANGED", "Developer", old_name, user.full_name)
+
+
 def _apply_transition(db: Session, user: User, d: Defect, to_status_id: int, comment: str | None, action: str = "STATUS_CHANGED") -> None:
     rule = db.scalar(select(WorkflowTransition).where(
         WorkflowTransition.from_status_id == d.status_id, WorkflowTransition.to_status_id == to_status_id))
@@ -370,6 +382,7 @@ def _apply_transition(db: Session, user: User, d: Defect, to_status_id: int, com
     history_service.record(db, d, user, action, "Status", old.name, target.name, note=comment)
     if comment:
         db.add(DefectComment(defect_id=d.id, author_id=user.id, body=comment))
+    _claim_developer_on_response(db, user, d)
     db.flush()
     db.refresh(d)
 
@@ -427,6 +440,7 @@ def add_comment(db: Session, user: User, defect_id: int, body: str) -> DefectCom
     c = DefectComment(defect_id=d.id, author_id=user.id, body=body)
     db.add(c)
     history_service.record(db, d, user, "COMMENTED", note=body[:1000])
+    _claim_developer_on_response(db, user, d)
     d.updated_at = now()
     db.flush()
     notification_service.notify(db, [*_developer_recipients(db, d), d.assigned_tester, d.created_by], "comment_added",
@@ -464,6 +478,7 @@ def add_attachments(db: Session, user: User, defect_id: int, files: list[UploadF
             db.add(a)
             saved.append(a)
             history_service.record(db, d, user, "ATTACHMENT_ADDED", "Screenshot", None, name)
+        _claim_developer_on_response(db, user, d)
         d.updated_at = now()
         db.commit()
     except Exception:

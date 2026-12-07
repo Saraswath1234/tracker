@@ -96,12 +96,13 @@ def _create_defect_for_row(
 
     defect_code = next_defect_code(db, project.id)
 
-    dev = db.scalar(
-        select(User)
-        .join(ProjectMember, ProjectMember.user_id == User.id)
-        .join(Role, Role.id == User.role_id)
-        .where(ProjectMember.project_id == project.id, Role.code == "DEVELOPER")
-        .order_by(User.id.asc())
+    devs = list(
+        db.scalars(
+            select(User)
+            .join(ProjectMember, ProjectMember.user_id == User.id)
+            .join(Role, Role.id == User.role_id)
+            .where(ProjectMember.project_id == project.id, Role.code == "DEVELOPER", User.is_active)
+        ).unique()
     )
 
     defect = Defect(
@@ -114,20 +115,18 @@ def _create_defect_for_row(
         priority_id=priority.id,
         severity=severity,
         created_by_id=user.id,
-        assigned_developer_id=dev.id if dev else None,
-        developer_name=dev.full_name if dev else None,
+        assigned_developer_id=None,
+        developer_name=None,
         tester_name=user.full_name,
     )
     db.add(defect)
     db.flush()
     row.linked_defect_id = defect.id
     history_service.record(db, defect, user, "CREATED", note=defect.summary)
-    if dev:
-        history_service.record(db, defect, user, "ASSIGNMENT_CHANGED", "Developer", None, dev.full_name)
     msg = f"{user.full_name} logged {defect_code} in {project.code} ({priority.name}): {summary}"
-    notification_service.notify(db, [dev] if dev else [], "defect_assigned", f"{defect_code} assigned to you", msg, defect, exclude=user)
     leads = list(db.scalars(select(User).join(Role).where(Role.code.in_(("TEST_LEAD", "ADMIN")), User.is_active)).unique())
-    notification_service.notify(db, [u for u in leads if u != dev], "defect_created", f"New defect {defect_code}", msg, defect, exclude=user)
+    recipients = [*devs, *[u for u in leads if u not in devs]]
+    notification_service.notify(db, recipients, "defect_created", f"New defect {defect_code}", msg, defect, exclude=user)
     return defect_code
 
 
