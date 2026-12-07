@@ -1,4 +1,4 @@
-import { AtSign, Check, CheckCircle2, ExternalLink, Pencil, Reply, Send, Trash2, X, XCircle } from "lucide-react";
+import { Check, CheckCircle2, ExternalLink, Pencil, Reply, Send, Trash2, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AttachmentGallery, ScreenshotPicker } from "../components/defects/Screenshots";
@@ -142,20 +142,6 @@ export default function DefectDetailsPage() {
     requestAnimationFrame(() => {
       commentRef.current?.focus();
       commentRef.current?.setSelectionRange(nextCursor, nextCursor);
-    });
-  };
-
-  const triggerTagButton = () => {
-    const el = commentRef.current;
-    const pos = el?.selectionStart ?? comment.length;
-    const prefix = pos > 0 && !/\s/.test(comment[pos - 1]) ? " @" : "@";
-    const next = comment.slice(0, pos) + prefix + comment.slice(pos);
-    const nextPos = pos + prefix.length;
-    setComment(next);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(nextPos, nextPos);
-      updateMentionState(next, nextPos);
     });
   };
 
@@ -314,8 +300,19 @@ export default function DefectDetailsPage() {
               const renderItem = (c, isReply = false) => {
                 const mine = c.author.id === user.id;
                 const replies = repliesByParent.get(c.id) || [];
+                const cardClass = isReply
+                  ? `w-fit max-w-[92%] rounded-xl border px-3 py-2.5 ${
+                      mine
+                        ? "ml-auto rounded-tr-sm border-brand-200 bg-brand-50/70"
+                        : "mr-auto rounded-tl-sm border-line bg-white"
+                    }`
+                  : `w-full max-w-[82%] rounded-2xl border p-3.5 ${
+                      mine
+                        ? "ml-auto rounded-tr-sm border-brand-200 bg-brand-50/60"
+                        : "mr-auto rounded-tl-sm border-line bg-canvas/40"
+                    }`;
                 return (
-                  <li key={c.id} className={isReply ? "" : "rounded-xl border border-line bg-canvas/30 p-3.5"}>
+                  <li key={c.id} className={cardClass}>
                     <div className="flex gap-3">
                       <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${mine ? "bg-brand-600 text-white" : "bg-navy-900 text-white"}`}>
                         {initials(c.author.full_name)}
@@ -324,7 +321,7 @@ export default function DefectDetailsPage() {
                         <div className="flex items-start justify-between gap-2">
                           <p className="text-sm">
                             <span className="font-medium">{c.author.full_name}</span>
-                            {mine && <span className="ml-1.5 rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">You</span>}
+                            {mine && <span className="ml-1.5 rounded bg-brand-100/80 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">You</span>}
                             <span className="ml-1.5 text-xs text-muted" title={fmtDateTime(c.created_at)}>· {fmtDateTime(c.created_at)}</span>
                           </p>
                           <div className="flex items-center gap-1">
@@ -350,14 +347,14 @@ export default function DefectDetailsPage() {
                       </div>
                     </div>
                     {replies.length > 0 && (
-                      <ul className="ml-5 mt-3 space-y-2.5 border-l-2 border-brand-200 pl-3.5">
+                      <ul className="mt-3 flex flex-col gap-2 border-t border-line/70 pt-2.5">
                         {replies.map((r) => renderItem(r, true))}
                       </ul>
                     )}
                   </li>
                 );
               };
-              return <ul className="mb-5 space-y-3">{roots.map((c) => renderItem(c, false))}</ul>;
+              return <ul className="mb-5 flex flex-col gap-3">{roots.map((c) => renderItem(c, false))}</ul>;
             })()}
             {p.can_comment && (
               <form onSubmit={postComment} className="relative space-y-2">
@@ -418,10 +415,7 @@ export default function DefectDetailsPage() {
                   maxLength={10000}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Button type="submit" icon={Send} loading={posting} disabled={!comment.trim()}>{replyTo ? "Send reply" : "Send"}</Button>
-                    <Button type="button" variant="secondary" icon={AtSign} onClick={triggerTagButton}>Tag</Button>
-                  </div>
+                  <Button type="submit" icon={Send} loading={posting} disabled={!comment.trim()}>{replyTo ? "Send reply" : "Send"}</Button>
                   <span className="text-xs text-muted">Type @ to tag · Ctrl+Enter to send</span>
                 </div>
               </form>
