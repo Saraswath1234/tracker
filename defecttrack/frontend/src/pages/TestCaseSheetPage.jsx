@@ -41,6 +41,32 @@ const colWidthClass = (col) => {
   return "min-w-[150px] max-w-[260px]";
 };
 
+const nextTestCaseId = (columns = [], rows = [], sheetName = "") => {
+  const tcCol = columns.find((c) => /test\s*case\s*id|^tc\s*id$/i.test(`${c?.label || ""} ${c?.key || ""}`));
+  if (!tcCol) return null;
+  let bestPrefix = null;
+  let maxNum = 0;
+  let pad = 2;
+  for (const r of rows) {
+    const val = String(r?.data?.[tcCol.key] ?? "").trim();
+    const m = /^(.*?)(\d+)$/.exec(val);
+    if (m) {
+      const num = parseInt(m[2], 10);
+      if (num >= maxNum) {
+        maxNum = num;
+        bestPrefix = m[1];
+        pad = Math.max(pad, m[2].length);
+      }
+    }
+  }
+  if (bestPrefix === null) {
+    const short = String(sheetName || "").split(/\s*[-–]\s*/)[0].trim();
+    const prefix = short && short.length <= 6 ? `${short}-` : "TC-";
+    return { key: tcCol.key, value: `${prefix}${String(1).padStart(pad, "0")}` };
+  }
+  return { key: tcCol.key, value: `${bestPrefix}${String(maxNum + 1).padStart(pad, "0")}` };
+};
+
 export default function TestCaseSheetPage() {
   const { sheetId } = useParams();
   const { projects } = useAppData();
@@ -123,6 +149,8 @@ export default function TestCaseSheetPage() {
     (sheet?.columns || []).forEach((c) => {
       empty[c.key] = "";
     });
+    const autoId = nextTestCaseId(sheet?.columns, rows, sheet?.sheet_name);
+    if (autoId) empty[autoId.key] = autoId.value;
     setNewRowData(empty);
     setAddingRow(true);
   };

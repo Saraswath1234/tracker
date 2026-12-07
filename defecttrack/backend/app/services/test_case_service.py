@@ -560,12 +560,44 @@ def execute_test_case_row(
     }
 
 
+def _next_test_case_id(sheet: TestCaseSheet, rows: list[TestCaseRow]) -> tuple[str | None, str]:
+    import re
+    cols = sheet.columns_json or []
+    tc_col = next(
+        (c for c in cols if re.search(r"test\s*case\s*id|^tc\s*id$", f"{c.get('label','')} {c.get('key','')}", re.I)),
+        None,
+    )
+    if not tc_col:
+        return None, ""
+    key = tc_col["key"]
+    best_prefix, max_num, pad = None, 0, 2
+    for r in rows:
+        val = str((r.data_json or {}).get(key, "")).strip()
+        m = re.match(r"^(.*?)(\d+)$", val)
+        if m:
+            num = int(m.group(2))
+            if num >= max_num:
+                max_num = num
+                best_prefix = m.group(1)
+                pad = max(pad, len(m.group(2)))
+    if best_prefix is None:
+        short = re.split(r"\s*[-–]\s*", (sheet.sheet_name or "").strip())[0].strip()
+        prefix = f"{short}-" if short and len(short) <= 6 else "TC-"
+        return key, f"{prefix}{str(1).zfill(pad)}"
+    return key, f"{best_prefix}{str(max_num + 1).zfill(pad)}"
+
+
 def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str, Any]:
     sheet = db.get(TestCaseSheet, sheet_id)
     if not sheet:
         raise HTTPException(404, "Test case sheet not found.")
-    max_idx = db.scalar(select(func.max(TestCaseRow.row_index)).where(TestCaseRow.sheet_id == sheet_id)) or 0
-    row = TestCaseRow(sheet_id=sheet_id, row_index=max_idx + 1, data_json=data)
+    existing_rows = db.scalars(select(TestCaseRow).where(TestCaseRow.sheet_id == sheet_id)).all()
+    max_idx = max((r.row_index for r in existing_rows), default=0)
+    payload = dict(data)
+    tc_key, next_tc_id = _next_test_case_id(sheet, existing_rows)
+    if tc_key and not str(payload.get(tc_key, "")).strip():
+        payload[tc_key] = next_tc_id
+    row = TestCaseRow(sheet_id=sheet_id, row_index=max_idx + 1, data_json=payload)
     db.add(row)
     sheet.row_count = (sheet.row_count or 0) + 1
     db.commit()
