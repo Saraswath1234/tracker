@@ -1,4 +1,4 @@
-import { ChevronRight, FolderKanban, Pencil, Plus, Power, Trash2, X } from "lucide-react";
+import { ChevronRight, FolderKanban, Pencil, Plus, Power, Search, Trash2, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Button from "../components/ui/Button";
@@ -106,53 +106,73 @@ function ModuleEditor({ modules, onChange }) {
 
 export function ProjectForm({ project, onClose, onSaved }) {
   const toast = useToast();
+  const { roles } = useAppData();
+  const { hasPermission } = useAuth();
+  const canManageTeam = hasPermission("team.manage");
+  const developerRole = roles.find((r) => r.code === "DEVELOPER");
   const people = useAsync(() => Promise.all([userService.options("TESTER"), userService.options("DEVELOPER")]), []);
-  const existingDev = project?.developers?.[0];
   const [form, setForm] = useState({
     name: project?.name || "", code: project?.code || "", description: project?.description || "",
     status: project?.status || "Active",
     modules: (project?.modules || []).filter((m) => m.is_active).map((m) => m.name),
     tester_ids: (project?.testers || []).map((u) => u.id), developer_ids: (project?.developers || []).map((u) => u.id),
-    developer_email: existingDev?.email || "", developer_password: project ? "" : "Developer@123",
   });
-  const [emailTouched, setEmailTouched] = useState(Boolean(existingDev?.email));
+  const [addedDevelopers, setAddedDevelopers] = useState([]);
+  const [devSearch, setDevSearch] = useState("");
+  const [addingDev, setAddingDev] = useState(false);
+  const [newDev, setNewDev] = useState({ full_name: "", email: "", password: "" });
+  const [devErrors, setDevErrors] = useState({});
+  const [devSaving, setDevSaving] = useState(false);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v?.target ? v.target.value : v }));
-  const onCodeChange = (e) => {
-    const val = e.target.value;
-    setForm((f) => ({
-      ...f,
-      code: val,
-      developer_email: emailTouched ? f.developer_email : (val.trim() ? `developer@${val.trim().toLowerCase()}` : ""),
-    }));
-  };
   const prefixLocked = project && project.defect_count > 0;
+
+  const createDeveloper = async () => {
+    const errs = {};
+    if (newDev.full_name.trim().length < 2) errs.full_name = "Enter developer name.";
+    if (!/^[^@\s]+@[^@\s]+$/.test(newDev.email.trim())) errs.email = "Enter a valid email.";
+    if (newDev.password.length < 8) errs.password = "Use at least 8 characters.";
+    if (!developerRole) errs.form = "Developer role not loaded yet.";
+    setDevErrors(errs);
+    if (Object.keys(errs).length) return;
+    setDevSaving(true);
+    try {
+      const created = await userService.create({
+        full_name: newDev.full_name.trim(),
+        email: newDev.email.trim().toLowerCase(),
+        role_id: developerRole.id,
+        password: newDev.password,
+      });
+      const option = { id: created.id, full_name: created.full_name, email: created.email };
+      setAddedDevelopers((prev) => [...prev, option]);
+      setForm((f) => ({ ...f, developer_ids: f.developer_ids.includes(created.id) ? f.developer_ids : [...f.developer_ids, created.id] }));
+      setNewDev({ full_name: "", email: "", password: "" });
+      setDevErrors({});
+      setAddingDev(false);
+      toast.success(`Developer ${created.full_name} added and selected.`);
+    } catch (err) {
+      setDevErrors({ ...(err.fieldErrors || {}), form: err.message });
+    } finally {
+      setDevSaving(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     const errs = {};
     if (form.name.trim().length < 2) errs.name = "Enter a project name.";
     if (!/^[A-Za-z0-9]{2,10}$/.test(form.code.trim())) errs.code = "Use 2–10 letters or numbers.";
-    if (form.developer_email.trim() && !/^[^@\s]+@[^@\s]+$/.test(form.developer_email.trim())) errs.developer_email = "Enter a valid developer email.";
-    if (!project && form.developer_password.trim().length < 8) errs.developer_password = "Use at least 8 characters.";
-    if (project && form.developer_password.trim() && form.developer_password.trim().length < 8) errs.developer_password = "Use at least 8 characters.";
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
     setError(null);
     try {
       const code = form.code.trim().toUpperCase();
-      const body = {
-        ...form,
-        code,
-        developer_email: form.developer_email.trim().toLowerCase() || `developer@${code.toLowerCase()}`,
-        developer_password: form.developer_password.trim() || null,
-      };
+      const body = { ...form, code };
       const saved = project ? await projectService.update(project.id, body) : await projectService.create(body);
-      const devEmail = saved.developers?.[0]?.email || body.developer_email;
-      toast.success(project ? `${saved.name} saved.` : `Project ${saved.name} created. Developer login: ${devEmail}`);
+      toast.success(project ? `${saved.name} saved.` : `Project ${saved.name} created.`);
       onSaved();
     } catch (err) {
       setErrors(err.fieldErrors || {});
@@ -161,7 +181,15 @@ export function ProjectForm({ project, onClose, onSaved }) {
     }
   };
 
-  const [testers, developers] = people.data || [[], []];
+  const [testers, fetchedDevelopers] = people.data || [[], []];
+  const developers = [
+    ...fetchedDevelopers,
+    ...addedDevelopers.filter((d) => !fetchedDevelopers.some((f) => f.id === d.id)),
+  ].sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const filteredDevelopers = devSearch.trim()
+    ? developers.filter((d) => `${d.full_name} ${d.email || ""}`.toLowerCase().includes(devSearch.trim().toLowerCase()))
+    : developers;
+
   return (
     <Modal title={project ? `Edit ${project.name}` : "Add project"} onClose={onClose} size="lg"
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button form="project-form" type="submit" loading={saving}>{project ? "Save changes" : "Add project"}</Button></>}>
@@ -173,23 +201,8 @@ export function ProjectForm({ project, onClose, onSaved }) {
           </Field>
           <Field label="Defect ID prefix" required error={errors.code} htmlFor="p-code"
             hint={prefixLocked ? "Locked: defects already use it." : `IDs look like ${(form.code || "ABC").toUpperCase()}-DEF-001`}>
-            <input id="p-code" className={`${inputClass(errors.code)} uppercase`} value={form.code} onChange={onCodeChange} maxLength={10} disabled={prefixLocked} />
+            <input id="p-code" className={`${inputClass(errors.code)} uppercase`} value={form.code} onChange={set("code")} maxLength={10} disabled={prefixLocked} />
           </Field>
-        </div>
-        <div className="rounded-md border border-line bg-canvas/50 p-3.5">
-          <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-muted">Project developer credentials (auto-created, editable)</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Developer login email" error={errors.developer_email} htmlFor="p-dev-email"
-              hint="Auto-filled from prefix; edit if needed.">
-              <input id="p-dev-email" type="email" className={inputClass(errors.developer_email)} value={form.developer_email}
-                onChange={(e) => { setEmailTouched(true); set("developer_email")(e); }} placeholder="developer@abc" maxLength={255} />
-            </Field>
-            <Field label={project ? "Reset developer password" : "Developer password"} required={!project} error={errors.developer_password} htmlFor="p-dev-pw"
-              hint={project ? "Leave blank to keep current password." : "Editable default password (min 8 chars)."}>
-              <input id="p-dev-pw" type="text" autoComplete="new-password" className={inputClass(errors.developer_password)}
-                value={form.developer_password} onChange={set("developer_password")} placeholder={project ? "Leave blank to keep existing" : "Developer@123"} maxLength={128} />
-            </Field>
-          </div>
         </div>
         <Field label="Description" htmlFor="p-desc">
           <textarea id="p-desc" rows={2} className="input" value={form.description} onChange={set("description")} maxLength={2000} />
@@ -199,12 +212,65 @@ export function ProjectForm({ project, onClose, onSaved }) {
         </Field>
         {people.loading ? <Spinner label="Loading team" /> : (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Assigned testers">
+            <Field label={`Assigned testers (${form.tester_ids.length})`}>
               <CheckList options={testers} value={form.tester_ids} onChange={set("tester_ids")} empty="No testers yet. Add them on the Team Members page." />
             </Field>
-            <Field label="Assigned developers">
-              <CheckList options={developers} value={form.developer_ids} onChange={set("developer_ids")} empty="No developers yet. Add them on the Team Members page." />
-            </Field>
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="label mb-0">Assigned developers ({form.developer_ids.length})</label>
+                {canManageTeam && developerRole && (
+                  <button
+                    type="button"
+                    onClick={() => { setAddingDev((v) => !v); setDevErrors({}); }}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-brand-600 hover:bg-brand-50"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {addingDev ? "Close" : "Add Developer"}
+                  </button>
+                )}
+              </div>
+              {addingDev && (
+                <div className="mb-2.5 space-y-2.5 rounded-lg border border-brand-200 bg-brand-50/40 p-3">
+                  <p className="text-xs font-semibold text-ink">New Developer Account</p>
+                  {devErrors.form && <p className="text-xs text-danger-600">{devErrors.form}</p>}
+                  <Field label="Full name" required error={devErrors.full_name} htmlFor="new-dev-name">
+                    <input id="new-dev-name" className={inputClass(devErrors.full_name)} placeholder="e.g. Karthik R"
+                      value={newDev.full_name} onChange={(e) => setNewDev((d) => ({ ...d, full_name: e.target.value }))} />
+                  </Field>
+                  <Field label="Email" required error={devErrors.email} htmlFor="new-dev-email">
+                    <input id="new-dev-email" type="email" className={inputClass(devErrors.email)} placeholder="e.g. karthik@company.com"
+                      value={newDev.email} onChange={(e) => setNewDev((d) => ({ ...d, email: e.target.value }))} />
+                  </Field>
+                  <Field label="Password" required error={devErrors.password} htmlFor="new-dev-pw" hint="Min 8 characters.">
+                    <input id="new-dev-pw" type="text" autoComplete="new-password" className={inputClass(devErrors.password)} placeholder="Developer@123"
+                      value={newDev.password} onChange={(e) => setNewDev((d) => ({ ...d, password: e.target.value }))} />
+                  </Field>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button type="button" variant="secondary" size="sm" onClick={() => { setAddingDev(false); setDevErrors({}); }}>Cancel</Button>
+                    <Button type="button" size="sm" loading={devSaving} onClick={createDeveloper}>Create &amp; Select</Button>
+                  </div>
+                </div>
+              )}
+              {developers.length > 4 && (
+                <div className="relative mb-2">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                  <input
+                    className="input py-1 pl-8 text-xs"
+                    placeholder="Filter developers..."
+                    value={devSearch}
+                    onChange={(e) => setDevSearch(e.target.value)}
+                    aria-label="Filter developers"
+                  />
+                </div>
+              )}
+              <CheckList
+                options={filteredDevelopers}
+                value={form.developer_ids}
+                onChange={set("developer_ids")}
+                empty={devSearch ? "No matching developers." : "No developers yet. Click + Add Developer above."}
+              />
+              <p className="mt-1 text-xs text-muted">Only selected developers can view this project and work on its defects.</p>
+            </div>
           </div>
         )}
         <Field label="Status" htmlFor="p-status">

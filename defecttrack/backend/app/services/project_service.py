@@ -154,7 +154,8 @@ def create_project(db: Session, body: ProjectIn) -> Project:
     db.add(p)
     _sync(db, p, body)
     db.flush()
-    ensure_project_developer(db, p, body.developer_email, body.developer_password)
+    if body.developer_email:
+        ensure_project_developer(db, p, body.developer_email, body.developer_password)
     try:
         db.commit()
     except IntegrityError:
@@ -173,7 +174,8 @@ def update_project(db: Session, project_id: int, body: ProjectIn) -> Project:
     p.name, p.code, p.description, p.status = body.name, body.code, body.description, body.status
     _sync(db, p, body)
     db.flush()
-    ensure_project_developer(db, p, body.developer_email, body.developer_password)
+    if body.developer_email:
+        ensure_project_developer(db, p, body.developer_email, body.developer_password)
     db.commit()
     return p
 
