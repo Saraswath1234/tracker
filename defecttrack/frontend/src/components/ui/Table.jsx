@@ -19,13 +19,13 @@ export function Th({ children, className = "" }) {
 export function TableShell({ children, className = "" }) {
   return (
     <div className={`max-h-[68vh] overflow-auto ${className}`}>
-      <table className="w-full min-w-[720px] border-collapse text-sm">{children}</table>
+      <table className="w-max min-w-full text-sm">{children}</table>
     </div>
   );
 }
 
 export const theadClass = "sticky top-0 z-20 border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink shadow-sm";
-export const rowClass = "border-b border-line last:border-0 transition-colors hover:bg-brand-500/[0.04]";
+export const rowClass = "border-b border-line last:border-0 transition-colors hover:bg-canvas/60";
 
 export function Pagination({ page, pageSize, total, onPage, onPageSize }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
