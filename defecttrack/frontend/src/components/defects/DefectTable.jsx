@@ -68,7 +68,7 @@ export default function DefectTable({
       </thead>
       <tbody className={loading ? "opacity-60" : ""}>
         {displayItems.map((d, idx) => (
-          <tr key={d.id} className={rowClass}>
+          <tr key={d.id} className={`${rowClass} ${d.is_new ? "bg-brand-50/35" : ""}`}>
             {selectable && (
               <td className="border-b border-line px-4 py-3">
                 <input
@@ -81,12 +81,15 @@ export default function DefectTable({
               </td>
             )}
             <td className="whitespace-nowrap border-b border-line px-4 py-3 font-semibold text-ink">
-              {d.defect_code}
-              {d.is_new && (
-                <span className="ml-1.5 inline-flex items-center rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                  New
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1.5">
+                {d.is_new && <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" title="Not opened yet" aria-hidden="true" />}
+                <span>{d.defect_code}</span>
+                {d.is_new && (
+                  <span title="Not opened yet" className="inline-flex items-center rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                    New
+                  </span>
+                )}
+              </span>
             </td>
             {showProject && <td className="whitespace-nowrap border-b border-line px-4 py-3 text-ink">{d.project.name}</td>}
             {moduleSpans[idx] > 0 && (

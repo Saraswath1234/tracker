@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Defect, Project, ProjectMember, ProjectModule, Role, Status, User
+from app.models import Defect, Notification, Project, ProjectMember, ProjectModule, Role, Status, User
 from app.schemas.project import ProjectIn, ProjectOut, UserRef
 from app.services import history_service
 from app.services.project_access import accessible_project_ids
@@ -93,8 +93,35 @@ def _sync(db: Session, p: Project, body: ProjectIn) -> None:
     for key, m in current.items():
         if key not in target:
             p.members.remove(m)
+    added_dev_ids = []
     for uid, role in target - set(current):
         p.members.append(ProjectMember(user_id=uid, member_role=role))
+        if role == "DEVELOPER":
+            added_dev_ids.append(uid)
+
+    # Seed unread marks for newly added developers on existing open defects in this project.
+    if p.id and added_dev_ids:
+        open_defects = list(db.scalars(
+            select(Defect).join(Status, Status.id == Defect.status_id)
+            .where(Defect.project_id == p.id, Defect.is_deleted.is_(False), Status.is_closed.is_(False))
+        ).unique())
+        if open_defects:
+            existing_notifs = set(db.execute(
+                select(Notification.user_id, Notification.defect_id).where(
+                    Notification.user_id.in_(added_dev_ids),
+                    Notification.defect_id.in_([d.id for d in open_defects]),
+                )
+            ).all())
+            for uid in added_dev_ids:
+                for d in open_defects:
+                    if (uid, d.id) not in existing_notifs:
+                        db.add(Notification(
+                            user_id=uid,
+                            defect_id=d.id,
+                            type="defect_created",
+                            title=f"Defect {d.defect_code}",
+                            message=f"{d.defect_code}: {d.summary}",
+                        ))
 
 
 def _unique_check(db: Session, body: ProjectIn, exclude_id: int | None = None) -> None:

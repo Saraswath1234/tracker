@@ -89,10 +89,32 @@ def _create_defect_for_row(
 
     # Summary: use Comments column (or modal comments) first, fallback to Test Scenario / first non-empty cell
     comment_text = (comments or "").strip() or _find_col_value(data, "comments", "comment", "remarks")
-    summary_source = comment_text or _find_col_value(data, "test scenario", "scenario", "title", "summary")
+    scenario_text = _find_col_value(data, "test scenario", "scenario", "title", "summary")
+    summary_source = comment_text or scenario_text
     if not summary_source:
         summary_source = next((str(v).strip() for v in data.values() if v is not None and str(v).strip() != ""), f"Row {row.row_index}")
     summary = summary_source[:250]
+
+    # Build a rich description from Test Case details so imported/failed defects aren't blank.
+    tc_id = _find_col_value(data, "test case id", "tc id", "id")
+    sub_feature = _find_col_value(data, "feature / component", "sub features", "feature", "component")
+    expected_text = _find_col_value(data, "expected result", "expected")
+    actual_text = _find_col_value(data, "actual result", "actual")
+    desc_parts = []
+    if tc_id or sub_feature:
+        header = f"Test Case: {tc_id}" if tc_id else "Test Case"
+        if sub_feature:
+            header += f" ({sub_feature})"
+        desc_parts.append(header)
+    if scenario_text:
+        desc_parts.append(f"Scenario: {scenario_text}")
+    if expected_text:
+        desc_parts.append(f"Expected Result: {expected_text}")
+    if actual_text:
+        desc_parts.append(f"Actual Result: {actual_text}")
+    if comment_text and comment_text != scenario_text:
+        desc_parts.append(f"Comments: {comment_text}")
+    description = "\n".join(desc_parts) if desc_parts else summary
 
     defect_code = next_defect_code(db, project.id)
 
@@ -110,7 +132,7 @@ def _create_defect_for_row(
         project_id=project.id,
         module_name=module_name,
         summary=summary,
-        description=None,
+        description=description,
         status_id=open_status.id,
         priority_id=priority.id,
         severity=severity,
