@@ -99,7 +99,7 @@ export default function DefectTable({
                   moduleSpans[idx] > 1 ? "bg-canvas/70" : ""
                 }`}
               >
-                <div className={`flex items-center gap-2 ${moduleSpans[idx] > 1 ? "justify-center" : "justify-between"}`}>
+                <div className="flex items-center justify-center gap-2">
                   <span>{d.module_name || "—"}</span>
                   {moduleSpans[idx] > 1 && (
                     <span className="shrink-0 rounded-full bg-brand-500/15 px-2 py-0.5 text-[11px] font-semibold text-brand-600">
