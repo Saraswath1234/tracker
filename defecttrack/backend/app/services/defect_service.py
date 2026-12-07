@@ -91,14 +91,19 @@ def _allowed_transitions(db: Session, user: User, d: Defect) -> list[WorkflowTra
     return sorted(out, key=lambda r: r.to_status.sort_order)
 
 
-def _developer_recipients(db: Session, d: Defect) -> list[User]:
-    """Return the linked developer if active, otherwise all active developer accounts in the project."""
-    if d.assigned_developer and d.assigned_developer.is_active:
-        return [d.assigned_developer]
+def _project_members(db: Session, project_id: int, member_role: str) -> list[User]:
     return list(db.scalars(
         select(User).join(ProjectMember, ProjectMember.user_id == User.id)
-        .where(ProjectMember.project_id == d.project_id, ProjectMember.member_role == "DEVELOPER", User.is_active)
+        .where(ProjectMember.project_id == project_id, ProjectMember.member_role == member_role, User.is_active)
     ).unique())
+
+
+def _developer_recipients(db: Session, d: Defect) -> list[User]:
+    """Return all active developer accounts in the project (plus linked developer if active)."""
+    devs = _project_members(db, d.project_id, "DEVELOPER")
+    if d.assigned_developer and d.assigned_developer.is_active and d.assigned_developer not in devs:
+        devs.append(d.assigned_developer)
+    return devs
 
 
 def _default_developer(db: Session, project_id: int) -> User | None:
@@ -237,7 +242,7 @@ def create_defect(db: Session, user: User, body: DefectCreate, commit: bool = Tr
     msg = f"{user.full_name} logged {d.defect_code} in {project.code} ({priority.name}): {d.summary}"
     notification_service.notify(db, [dev, tester], "defect_assigned", f"{d.defect_code} assigned to you", msg, d, exclude=user)
     leads = list(db.scalars(select(User).join(Role).where(Role.code.in_(("TEST_LEAD", "ADMIN")), User.is_active)).unique())
-    extra_devs = [] if dev else _developer_recipients(db, d)
+    extra_devs = _developer_recipients(db, d)
     notification_service.notify(db, [u for u in [*leads, *extra_devs] if u not in (dev, tester)], "defect_created",
                                 f"New defect {d.defect_code}", msg, d, exclude=user)
     if commit:
@@ -299,8 +304,7 @@ def update_defect(db: Session, user: User, defect_id: int, body: DefectUpdate) -
         notification_service.notify(db, recipients, "defect_assigned", f"{d.defect_code} assigned to you",
                                     f"{user.full_name} assigned you {d.defect_code}: {d.summary}", d, exclude=user)
     elif changed_content:
-        dev_targets = [d.assigned_developer] if d.assigned_developer else _developer_recipients(db, d)
-        notification_service.notify(db, dev_targets, "defect_assigned", f"{d.defect_code} updated",
+        notification_service.notify(db, _developer_recipients(db, d), "defect_assigned", f"{d.defect_code} updated",
                                     f"{user.full_name} updated {d.defect_code}: {d.summary}", d, exclude=user)
     db.commit()
     db.refresh(d)
@@ -390,13 +394,14 @@ def _apply_transition(db: Session, user: User, d: Defect, to_status_id: int, com
     if comment:
         msg += f" Comment: {comment[:300]}"
     if target.code == "READY_FOR_RETEST":
-        notification_service.notify(db, [d.assigned_tester or d.created_by], "ready_for_retest",
+        tester_targets = [u for u in (d.assigned_tester, d.created_by) if u and u.is_active and u.role.code != "DEVELOPER"]
+        if not tester_targets:
+            tester_targets = _project_members(db, d.project_id, "TESTER")
+        notification_service.notify(db, tester_targets, "ready_for_retest",
                                     f"{d.defect_code} is ready for retest", msg, d, exclude=user)
     elif action == "RETEST_FAILED" or target.code == "REOPENED":
-        # Notify the linked developer, or fall back to shared project developers and leads for typed names.
         leads = list(db.scalars(select(User).join(Role).where(Role.code.in_(("TEST_LEAD", "ADMIN")), User.is_active)).unique())
-        reopen_targets = [d.assigned_developer] if (d.assigned_developer and d.assigned_developer.is_active) else [*_developer_recipients(db, d), *leads]
-        notification_service.notify(db, reopen_targets, "retest_failed",
+        notification_service.notify(db, [*_developer_recipients(db, d), *leads], "retest_failed",
                                     f"{d.defect_code} failed retest and moved back to Open", msg, d, exclude=user)
     else:
         notification_service.notify(db, [*_developer_recipients(db, d), d.assigned_tester, d.created_by], "status_changed",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { notificationService } from "../services/lookupService";
 
-const POLL_MS = 30_000;
+const POLL_MS = 5_000;
 
 export function useNotifications() {
   const [items, setItems] = useState([]);
@@ -22,13 +22,18 @@ export function useNotifications() {
   useEffect(() => {
     load();
     const t = setInterval(load, POLL_MS);
-    // Refresh straight after any change in this tab, and when the tab regains focus.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    // Refresh straight after any change in this tab, and when the tab regains focus/visibility.
     window.addEventListener("defecttrack:changed", load);
     window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(t);
       window.removeEventListener("defecttrack:changed", load);
       window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
 
