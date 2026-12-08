@@ -29,15 +29,14 @@ def _find_col_value(data: dict[str, Any], *candidates: str) -> str:
 
 def _infer_execution_status(data: dict[str, Any]) -> str:
     """
-    If Status is 'Executed', check Actual Result for 'Pass' or 'Fail'.
-    Otherwise return 'Not Run'.
+    Infer Pass / Fail / Not Run from any status or actual-result column.
+    Supports both direct Status='Pass'/'Fail' sheets and Status='Executed' + Actual Result='Pass'/'Fail' sheets.
     """
-    status_val = _find_col_value(data, "status", "execution status").lower()
-    if status_val == "executed":
-        actual_val = _find_col_value(data, "actual result", "actual_result", "result").lower()
-        if actual_val in ("pass", "passed"):
+    for field in ("status", "execution status", "test status", "actual result", "actual_result", "actual", "result"):
+        val = _find_col_value(data, field).lower()
+        if val in ("pass", "passed"):
             return "Pass"
-        if actual_val in ("fail", "failed"):
+        if val in ("fail", "failed"):
             return "Fail"
     return "Not Run"
 
@@ -757,7 +756,7 @@ def get_rtm(db: Session, project_id: Optional[int] = None) -> dict[str, Any]:
         requirement = _find_col_value(data, "module", "module name", "requirement") or sheet.sheet_name
         sub_feature = _find_col_value(data, "feature / component", "sub features", "feature", "component", "subsite name")
         tc_id = _find_col_value(data, "test case id", "tc id", "test case", "id") or f"Row {r.row_index}"
-        scenario = _find_col_value(data, "test scenario", "scenario", "title", "functionality", "summary")
+        scenario = _find_col_value(data, "test scenario", "scenario", "title", "functionality", "summary", "step-by-step test procedure", "test steps")
         exec_status = r.execution_status or "Not Run"
 
         d = defect_map.get(r.linked_defect_id) if r.linked_defect_id else None
