@@ -52,16 +52,21 @@ def _bytes(wb: Workbook) -> bytes:
     return buf.getvalue()
 
 
-DEFECT_HEADERS = ["Defect ID", "Project", "Module", "Summary", "Priority", "Status", "Developer",
-                  "Tester", "Created By", "Environment", "Created", "Updated", "Fixed", "Closed", "Defect age days"]
+DEFECT_HEADERS = [
+    "Defect ID", "Project", "Module", "Summary", "Description", "Priority", "Severity", "Status",
+    "Developer", "Tester", "Created By", "Environment", "Created", "Updated", "Fixed", "Closed", "Defect age days",
+]
 
 
 def _defect_row(d: Defect) -> list:
     days, _ = defect_service._age(d)
-    return [d.defect_code, d.project.code, d.module_name or "", d.summary, d.priority.name, d.status.name,
-            d.developer_name or "", d.tester_name or "",
-            d.created_by.full_name, d.environment or "", _local(d.created_at), _local(d.updated_at), _local(d.fixed_at),
-            _local(d.closed_at), days]
+    return [
+        d.defect_code, d.project.code, d.module_name or "", d.summary, d.description or "",
+        d.priority.name, d.severity or "Medium", d.status.name,
+        d.developer_name or "", d.tester_name or "",
+        d.created_by.full_name, d.environment or "", _local(d.created_at), _local(d.updated_at), _local(d.fixed_at),
+        _local(d.closed_at), days,
+    ]
 
 
 def _resolve_attachment_path(stored_path: str) -> Path | None:
@@ -179,6 +184,7 @@ IMPORT_ALIASES = {
     "summary": ["Summary"],
     "description": ["Description"],
     "priority": ["Priority"],
+    "severity": ["Severity"],
     "status": ["Status"],
     "developer": ["Developer", "Developer Name"],
     "tester": ["Tester", "Tester Name"],
@@ -200,8 +206,8 @@ def import_template(project: Project | None = None) -> bytes:
     wb = Workbook()
     code = project.code if project else "CAG"
     ws = _sheet(wb, "Defects", IMPORT_HEADERS, [[
-        "", code, "Login", "Login button unresponsive on Safari",
-        "High", "Open", "", "Varsha", "", "QA", "", "", "", "", "", "—",
+        "", code, "Login", "Login button unresponsive on Safari", "Tapping Sign In on iOS Safari does nothing.",
+        "High", "Medium", "Open", "", "Varsha", "", "QA", "", "", "", "", "", "—",
     ]], first=True)
     ws.column_dimensions[get_column_letter(len(IMPORT_HEADERS))].width = 25
 
@@ -351,6 +357,7 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
                 summary=val("summary"),
                 description=desc,
                 priority_id=priority.id,
+                severity=val("severity") or "Medium",
                 environment=val("environment"),
                 application_url=val("application_url") or None,
                 developer_name=val("developer") or None,
