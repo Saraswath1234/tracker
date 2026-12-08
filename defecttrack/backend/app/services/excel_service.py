@@ -177,21 +177,25 @@ def export_report(report: dict, defects: list[Defect], filters_label: str) -> by
 
 IMPORT_HEADERS = DEFECT_HEADERS + ["Screenshots"]
 
-# Maps canonical field -> accepted header names (exported format first, legacy template aliases second)
+# Maps canonical field -> accepted header names (case-insensitive)
 IMPORT_ALIASES = {
     "project": ["Project", "Project Code"],
-    "module": ["Module"],
-    "summary": ["Summary"],
+    "tc_id": ["Test Case ID", "TC ID", "Test Case"],
+    "module": ["Module", "Module Name", "Requirement", "Req ID"],
+    "summary": ["Summary", "Title", "Test Scenario", "Scenario", "Functionality", "Step-by-Step Test Procedure", "Test Steps", "Comments", "Comment"],
     "description": ["Description"],
+    "expected": ["Expected Result", "Expected"],
+    "actual": ["Actual Result", "Actual"],
+    "steps": ["Step-by-Step Test Procedure", "Test Steps"],
     "priority": ["Priority"],
     "severity": ["Severity"],
-    "status": ["Status"],
+    "status": ["Status", "Test Status", "Execution Status", "Actual Result"],
     "developer": ["Developer", "Developer Name"],
-    "tester": ["Tester", "Tester Name"],
+    "tester": ["Tester", "Tester Name", "Tested By"],
     "environment": ["Environment"],
-    "application_url": ["Application URL"],
+    "application_url": ["Application URL", "Link"],
 }
-REQUIRED_IMPORT_FIELDS = ["project", "summary", "priority", "environment"]
+REQUIRED_IMPORT_FIELDS = ["summary"]
 
 
 def get_import_project(db: Session, user: User, project_id: int) -> Project:
@@ -289,32 +293,69 @@ def _save_imported_images(db: Session, user: User, defect: Defect, images: list[
     return count
 
 
+def _match_header_columns(header: list[str]) -> dict[str, int]:
+    lower_header = [h.lower() for h in header]
+    col_idx: dict[str, int] = {}
+    for field, aliases in IMPORT_ALIASES.items():
+        for alias in aliases:
+            al = alias.lower()
+            if al in lower_header:
+                col_idx[field] = lower_header.index(al)
+                break
+    return col_idx
+
+
+def _pick_import_sheet(wb: Workbook):
+    if "Defects" in wb.sheetnames:
+        ws = wb["Defects"]
+        rows = list(ws.iter_rows(values_only=True))
+        header = [str(h).strip() if h is not None else "" for h in rows[0]] if rows else []
+        return ws, rows, _match_header_columns(header)
+
+    for preferred in wb.worksheets:
+        if "master" in preferred.title.lower():
+            rows = list(preferred.iter_rows(values_only=True))
+            if rows:
+                header = [str(h).strip() if h is not None else "" for h in rows[0]]
+                cols = _match_header_columns(header)
+                if "summary" in cols or "tc_id" in cols or "status" in cols:
+                    return preferred, rows, cols
+
+    for ws in wb.worksheets:
+        if ws.title.strip().lower() in ("executive summary", "instructions", "summary"):
+            continue
+        rows = list(ws.iter_rows(values_only=True))
+        if not rows:
+            continue
+        header = [str(h).strip() if h is not None else "" for h in rows[0]]
+        cols = _match_header_columns(header)
+        if "summary" in cols or ("tc_id" in cols and "status" in cols):
+            return ws, rows, cols
+
+    ws = wb.worksheets[0]
+    rows = list(ws.iter_rows(values_only=True))
+    header = [str(h).strip() if h is not None else "" for h in rows[0]] if rows else []
+    return ws, rows, _match_header_columns(header)
+
+
 def import_defects(db: Session, user: User, content: bytes, project_id: int | None = None) -> dict:
     selected_project = get_import_project(db, user, project_id) if project_id is not None else None
     try:
         wb = load_workbook(BytesIO(content), read_only=False, data_only=True)
     except Exception:
         raise HTTPException(422, "This file isn't a readable .xlsx workbook.")
-    ws = wb["Defects"] if "Defects" in wb.sheetnames else wb.worksheets[0]
-    rows = list(ws.iter_rows(values_only=True))
+
+    ws, rows, col_idx = _pick_import_sheet(wb)
     if not rows:
         raise HTTPException(422, "The workbook is empty.")
 
-    header = [str(h).strip() if h is not None else "" for h in rows[0]]
-    col_idx: dict[str, int] = {}
-    for field, aliases in IMPORT_ALIASES.items():
-        for alias in aliases:
-            if alias in header:
-                col_idx[field] = header.index(alias)
-                break
-
-    missing = [IMPORT_ALIASES[f][0] for f in REQUIRED_IMPORT_FIELDS if f not in col_idx]
-    if missing:
-        raise HTTPException(422, f"Missing columns: {', '.join(missing)}. Download the template or use an exported Defects sheet.")
+    if "summary" not in col_idx and "tc_id" not in col_idx:
+        raise HTTPException(422, "Could not find a Summary, Scenario, Title, or Test Case ID column to import.")
 
     images_by_row = _image_row_map(ws)
     projects = {p.code.upper(): p for p in db.scalars(select(Project).where(Project.is_deleted.is_(False))).unique()}
     priorities = {p.name.lower(): p for p in db.scalars(select(Priority).where(Priority.is_active))}
+    default_priority = priorities.get("medium") or next(iter(priorities.values()), None)
     statuses_by_name = {s.name.lower(): s for s in db.scalars(select(Status))}
     statuses_by_code = {s.code.upper(): s for s in statuses_by_name.values()}
 
@@ -323,6 +364,13 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
         val = lambda f: (str(raw[col_idx[f]]).strip() if f in col_idx and col_idx[f] < len(raw) and raw[col_idx[f]] is not None else "")
         if not any(val(f) for f in col_idx):
             continue
+
+        raw_status = val("status")
+        status_lower = raw_status.lower()
+        # If this is a Test Execution sheet with Pass/Not Run rows, only import Fail rows as defects.
+        if status_lower in ("pass", "passed", "not run", "not executed", "n/a", "skip", "skipped"):
+            continue
+
         row_err = []
         raw_code = val("project").upper()
         if selected_project is not None:
@@ -334,31 +382,48 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
             if not project:
                 row_err.append(f"unknown project '{val('project')}'")
 
-        priority = priorities.get(val("priority").lower())
+        raw_prio = val("priority").lower()
+        priority = priorities.get(raw_prio) if raw_prio else default_priority
         if not priority:
             row_err.append(f"unknown priority '{val('priority')}'")
 
         target_status = None
-        raw_status = val("status")
-        if raw_status:
-            target_status = statuses_by_name.get(raw_status.lower()) or statuses_by_code.get(raw_status.upper())
+        if raw_status and status_lower not in ("fail", "failed"):
+            target_status = statuses_by_name.get(status_lower) or statuses_by_code.get(raw_status.upper())
             if not target_status:
                 row_err.append(f"unknown status '{raw_status}'")
+
+        summary_val = (val("summary") or val("tc_id"))[:255]
+        if not summary_val:
+            continue
 
         if row_err:
             errors.append({"row": n, "errors": row_err})
             continue
 
-        desc = val("description") or val("summary")
+        desc_parts = []
+        if val("description"):
+            desc_parts.append(val("description"))
+        else:
+            if val("tc_id"):
+                desc_parts.append(f"Test Case: {val('tc_id')}")
+            if val("steps") and val("steps") != summary_val:
+                desc_parts.append(f"Steps: {val('steps')}")
+            if val("expected"):
+                desc_parts.append(f"Expected Result: {val('expected')}")
+            if val("actual") and val("actual").lower() not in ("fail", "failed", "pass", "passed"):
+                desc_parts.append(f"Actual Result: {val('actual')}")
+        desc = "\n".join(desc_parts) if desc_parts else summary_val
+
         try:
             payloads.append((n, target_status, DefectCreate(
                 project_id=project.id,
                 module_name=val("module") or None,
-                summary=val("summary"),
+                summary=summary_val,
                 description=desc,
                 priority_id=priority.id,
-                severity=val("severity") or "Medium",
-                environment=val("environment"),
+                severity=val("severity").capitalize() if val("severity").lower() in ("critical", "high", "medium", "low") else "Medium",
+                environment=val("environment") or "QA",
                 application_url=val("application_url") or None,
                 developer_name=val("developer") or None,
                 tester_name=val("tester") or None,
@@ -367,7 +432,7 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
             errors.append({"row": n, "errors": [str(e.get("msg", e)) for e in getattr(exc, "errors", lambda: [exc])()]})
 
     if not payloads and not errors:
-        raise HTTPException(422, "No defect rows found below the header.")
+        raise HTTPException(422, "No failed rows or defect rows found to import.")
 
     created = []
     written_files: list[Path] = []
