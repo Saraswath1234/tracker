@@ -712,3 +712,209 @@ def delete_sheet_row(db: Session, row_id: int) -> None:
     if sheet:
         sheet.row_count = len(remaining)
     db.commit()
+
+
+def get_rtm(db: Session, project_id: Optional[int] = None) -> dict[str, Any]:
+    """Build Requirement Traceability Matrix (RTM) from active Test Case sheets and linked Defects."""
+    sheet_stmt = select(TestCaseSheet).where(TestCaseSheet.is_active.is_(True)).order_by(TestCaseSheet.id.asc())
+    if project_id is not None:
+        sheet_stmt = sheet_stmt.where(TestCaseSheet.project_id == project_id)
+    sheets = list(db.scalars(sheet_stmt).all())
+    if not sheets:
+        return {
+            "summary": {
+                "total_requirements": 0, "ready_requirements": 0, "impacted_requirements": 0,
+                "total_cases": 0, "executed_cases": 0, "passed": 0, "failed": 0, "not_run": 0,
+                "open_defects": 0, "coverage_pct": 0, "pass_pct": 0,
+            },
+            "requirements": [],
+            "rows": [],
+        }
+
+    sheet_map = {s.id: s for s in sheets}
+    tc_rows = list(
+        db.scalars(
+            select(TestCaseRow)
+            .where(TestCaseRow.sheet_id.in_(list(sheet_map.keys())))
+            .order_by(TestCaseRow.sheet_id.asc(), TestCaseRow.row_index.asc())
+        ).all()
+    )
+
+    defect_ids = [r.linked_defect_id for r in tc_rows if r.linked_defect_id]
+    defect_map: dict[int, Defect] = {}
+    if defect_ids:
+        for d in db.scalars(select(Defect).where(Defect.id.in_(defect_ids), Defect.is_deleted.is_(False))).unique():
+            defect_map[d.id] = d
+
+    req_agg: dict[str, dict[str, Any]] = {}
+    matrix_rows: list[dict[str, Any]] = []
+    passed_total = failed_total = not_run_total = 0
+    open_defect_ids: set[int] = set()
+
+    for r in tc_rows:
+        sheet = sheet_map[r.sheet_id]
+        data = r.data_json or {}
+        requirement = _find_col_value(data, "module", "module name", "requirement") or sheet.sheet_name
+        sub_feature = _find_col_value(data, "feature / component", "sub features", "feature", "component", "subsite name")
+        tc_id = _find_col_value(data, "test case id", "tc id", "test case", "id") or f"Row {r.row_index}"
+        scenario = _find_col_value(data, "test scenario", "scenario", "title", "functionality", "summary")
+        exec_status = r.execution_status or "Not Run"
+
+        d = defect_map.get(r.linked_defect_id) if r.linked_defect_id else None
+        defect_info = None
+        if d:
+            defect_info = {
+                "id": d.id,
+                "defect_code": d.defect_code,
+                "status_name": d.status.name,
+                "status_code": d.status.code,
+                "status_color": d.status.color,
+                "is_closed": d.status.is_closed,
+                "priority_name": d.priority.name if d.priority else None,
+                "severity": d.severity,
+                "developer_name": d.developer_name,
+            }
+            if not d.status.is_closed:
+                open_defect_ids.add(d.id)
+
+        if exec_status == "Fail" or (defect_info and not defect_info["is_closed"]):
+            readiness = "Impacted"
+        elif exec_status == "Pass" and (not defect_info or defect_info["is_closed"]):
+            readiness = "Verified"
+        else:
+            readiness = "Pending"
+
+        if exec_status == "Pass":
+            passed_total += 1
+        elif exec_status == "Fail":
+            failed_total += 1
+        else:
+            not_run_total += 1
+
+        req_key = requirement.strip()
+        agg = req_agg.setdefault(req_key, {
+            "requirement": req_key,
+            "total_cases": 0,
+            "passed": 0,
+            "failed": 0,
+            "not_run": 0,
+            "_open_defects": set(),
+            "_closed_defects": set(),
+        })
+        agg["total_cases"] += 1
+        if exec_status == "Pass":
+            agg["passed"] += 1
+        elif exec_status == "Fail":
+            agg["failed"] += 1
+        else:
+            agg["not_run"] += 1
+        if defect_info:
+            if defect_info["is_closed"]:
+                agg["_closed_defects"].add(defect_info["id"])
+            else:
+                agg["_open_defects"].add(defect_info["id"])
+
+        matrix_rows.append({
+            "id": r.id,
+            "sheet_id": sheet.id,
+            "sheet_name": sheet.sheet_name,
+            "row_index": r.row_index,
+            "requirement": req_key,
+            "sub_feature": sub_feature,
+            "test_case_id": tc_id,
+            "scenario": scenario,
+            "execution_status": exec_status,
+            "linked_defect": defect_info,
+            "readiness": readiness,
+        })
+
+    requirements: list[dict[str, Any]] = []
+    ready_reqs = impacted_reqs = 0
+    for agg in req_agg.values():
+        total_c = agg["total_cases"]
+        executed_c = agg["passed"] + agg["failed"]
+        open_d = len(agg["_open_defects"])
+        closed_d = len(agg["_closed_defects"])
+        if agg["failed"] > 0 or open_d > 0:
+            req_status = "Impacted"
+            impacted_reqs += 1
+        elif total_c > 0 and agg["passed"] == total_c:
+            req_status = "Ready"
+            ready_reqs += 1
+        else:
+            req_status = "In Progress"
+        requirements.append({
+            "requirement": agg["requirement"],
+            "total_cases": total_c,
+            "passed": agg["passed"],
+            "failed": agg["failed"],
+            "not_run": agg["not_run"],
+            "open_defects": open_d,
+            "closed_defects": closed_d,
+            "coverage_pct": round((executed_c / total_c) * 100) if total_c else 0,
+            "pass_pct": round((agg["passed"] / total_c) * 100) if total_c else 0,
+            "status": req_status,
+        })
+
+    total_cases = len(tc_rows)
+    executed_cases = passed_total + failed_total
+    return {
+        "summary": {
+            "total_requirements": len(requirements),
+            "ready_requirements": ready_reqs,
+            "impacted_requirements": impacted_reqs,
+            "total_cases": total_cases,
+            "executed_cases": executed_cases,
+            "passed": passed_total,
+            "failed": failed_total,
+            "not_run": not_run_total,
+            "open_defects": len(open_defect_ids),
+            "coverage_pct": round((executed_cases / total_cases) * 100) if total_cases else 0,
+            "pass_pct": round((passed_total / total_cases) * 100) if total_cases else 0,
+        },
+        "requirements": requirements,
+        "rows": matrix_rows,
+    }
+
+
+def export_rtm_excel(db: Session, project_id: Optional[int] = None) -> bytes:
+    """Export Requirement Traceability Matrix (Summary + Traceability Matrix) to Excel."""
+    from app.services import excel_service
+
+    rtm = get_rtm(db, project_id=project_id)
+    wb = Workbook()
+    excel_service._sheet(
+        wb,
+        "Requirement Summary",
+        ["Requirement", "Total Test Cases", "Passed", "Failed", "Not Run", "Open Defects", "Closed Defects", "Coverage %", "Pass %", "Readiness"],
+        [
+            [
+                r["requirement"], r["total_cases"], r["passed"], r["failed"], r["not_run"],
+                r["open_defects"], r["closed_defects"], f"{r['coverage_pct']}%", f"{r['pass_pct']}%", r["status"],
+            ]
+            for r in rtm["requirements"]
+        ],
+        first=True,
+    )
+    excel_service._sheet(
+        wb,
+        "Traceability Matrix",
+        ["Sheet", "Requirement", "Sub Features", "Test Case ID", "Test Scenario", "Execution Status", "Linked Defect", "Defect Status", "Priority", "Developer", "Readiness"],
+        [
+            [
+                row["sheet_name"],
+                row["requirement"],
+                row["sub_feature"] or "",
+                row["test_case_id"],
+                row["scenario"] or "",
+                row["execution_status"],
+                row["linked_defect"]["defect_code"] if row["linked_defect"] else "",
+                row["linked_defect"]["status_name"] if row["linked_defect"] else "",
+                row["linked_defect"]["priority_name"] if row["linked_defect"] else "",
+                row["linked_defect"]["developer_name"] or "" if row["linked_defect"] else "",
+                row["readiness"],
+            ]
+            for row in rtm["rows"]
+        ],
+    )
+    return excel_service._bytes(wb)

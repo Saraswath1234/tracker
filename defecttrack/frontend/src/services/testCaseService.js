@@ -19,6 +19,9 @@ export const testCaseService = {
   getMetrics: (projectId) =>
     request(projectId ? `/api/test-cases/metrics?project_id=${projectId}` : "/api/test-cases/metrics"),
 
+  getRtm: (projectId) =>
+    request(projectId ? `/api/test-cases/rtm?project_id=${projectId}` : "/api/test-cases/rtm"),
+
   listSheets: (projectId) =>
     request(projectId ? `/api/test-cases/sheets?project_id=${projectId}` : "/api/test-cases/sheets"),
 

@@ -2,6 +2,7 @@ import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -75,6 +76,29 @@ def get_metrics(
     _: User = Depends(get_current_user),
 ):
     return test_case_service.get_test_case_metrics(db, project_id=project_id)
+
+
+@router.get("/rtm")
+def get_rtm(
+    project_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_non_developer),
+):
+    return test_case_service.get_rtm(db, project_id=project_id)
+
+
+@router.get("/rtm/export")
+def export_rtm(
+    project_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_non_developer),
+):
+    data = test_case_service.export_rtm_excel(db, project_id=project_id)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="rtm-traceability-matrix.xlsx"'},
+    )
 
 
 @router.get("/sheets", response_model=list[SheetSummaryOut])

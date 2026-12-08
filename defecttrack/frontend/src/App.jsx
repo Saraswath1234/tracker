@@ -13,6 +13,7 @@ import PendingRetestPage from "./pages/PendingRetestPage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import ReportsPage from "./pages/ReportsPage";
+import RtmPage from "./pages/RtmPage";
 import SettingsPage from "./pages/SettingsPage";
 import TeamPage from "./pages/TeamPage";
 import TestCasesPage from "./pages/TestCasesPage";
@@ -71,6 +72,7 @@ export default function App() {
         <Route element={<RequirePermission permission="defects.retest" roles={["ADMIN", "TEST_LEAD", "TESTER"]} />}>
           <Route path="/test-cases" element={<TestCasesPage />} />
           <Route path="/test-cases/*" element={<Navigate to="/test-cases" replace />} />
+          <Route path="/rtm" element={<RtmPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
