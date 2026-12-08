@@ -83,6 +83,25 @@ const colWidthClass = (col) => {
   return "min-w-[150px] max-w-[260px]";
 };
 
+const formatCellDisplay = (col, rawValue, rowIndex) => {
+  const text = String(rawValue ?? "");
+  if (!text.trim()) return text;
+  const name = `${col?.label || ""} ${col?.key || ""}`.toLowerCase();
+  if (!/step|procedure/.test(name)) return text;
+  let stepNum = 0;
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return "";
+      stepNum += 1;
+      const clean = trimmed.replace(/^\d+(?:\.\d+)*[.)]\s*/, "");
+      return `${rowIndex}.${stepNum} ${clean}`;
+    })
+    .filter(Boolean)
+    .join("\n");
+};
+
 const nextTestCaseId = (columns = [], rows = [], sheetName = "") => {
   const tcCol = columns.find((c) => /test\s*case\s*id|^tc\s*id$/i.test(`${c?.label || ""} ${c?.key || ""}`));
   if (!tcCol) return null;
@@ -897,9 +916,9 @@ export default function TestCasesPage() {
                                   ) : (
                                     <div
                                       className="whitespace-pre-wrap break-words leading-relaxed"
-                                      title={String(row.data?.[col.key] ?? "")}
+                                      title={formatCellDisplay(col, row.data?.[col.key], row.row_index)}
                                     >
-                                      {String(row.data?.[col.key] ?? "")}
+                                      {formatCellDisplay(col, row.data?.[col.key], row.row_index)}
                                     </div>
                                   )}
                                 </td>
