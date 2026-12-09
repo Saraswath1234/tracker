@@ -59,7 +59,7 @@ function ImportDialog({ project, onClose, onDone }) {
   );
 }
 
-export default function DefectsPage() {
+export default function DefectsPage({ forcedSource = null }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -72,6 +72,7 @@ export default function DefectsPage() {
   const [deleting, setDeleting] = useState(null);
 
   const f = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) || ""]));
+  if (forcedSource) f.source = forcedSource;
   const selectedProject = projects.find((p) => String(p.id) === f.project_id) || null;
   const prevTopRef = useRef(topProject);
 
@@ -196,15 +197,17 @@ export default function DefectsPage() {
       )}
     </>} />
 
-      <Tabs
-        tabs={[
-          { id: "", label: "All Defects" },
-          { id: "QA", label: "QA Defects" },
-          { id: "CLIENT", label: "Client Defects" },
-        ]}
-        active={f.source || ""}
-        onChange={(src) => update({ source: src })}
-      />
+      {!forcedSource && (
+        <Tabs
+          tabs={[
+            { id: "", label: "All Defects" },
+            { id: "QA", label: "QA Defects" },
+            { id: "CLIENT", label: "Client Defects" },
+          ]}
+          active={f.source || ""}
+          onChange={(src) => update({ source: src })}
+        />
+      )}
 
       <div className="card mb-4 p-4">
         <div className="relative mb-3">
