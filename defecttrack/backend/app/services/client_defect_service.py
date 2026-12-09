@@ -115,85 +115,110 @@ def _norm_choice(val: str, valid: tuple[str, ...], default: str) -> str:
     return default
 
 
+def _match_table_columns(headers: list[str]) -> dict[str, int]:
+    """Match Word table header cells to canonical fields using exact then substring aliases."""
+    aliases = {
+        "ref": ("ref", "ref no", "id", "sl", "s.no", "sr", "#"),
+        "module": ("module", "area", "section", "page", "sub-site", "subsite", "feature", "screen", "location", "component", "menu"),
+        "summary": ("error", "issue", "defect", "bug", "observation", "finding", "problem", "what is wrong", "summary", "title", "point", "description", "details", "feedback", "item"),
+        "description": ("description", "details", "steps", "expected result", "actual result", "repro", "notes"),
+        "priority": ("priority",),
+        "severity": ("severity", "impact", "rating", "level"),
+        "status": ("status", "defect status", "state", "confirm"),
+        "release": ("release", "target release"),
+        "reported_by": ("reported by", "client", "reviewer", "tester"),
+        "developer": ("developer", "assigned to", "owner"),
+        "comments": ("comments", "remarks", "developer comment", "notes", "action"),
+    }
+    col_map: dict[str, int] = {}
+    for field, names in aliases.items():
+        for name in names:
+            if name in headers:
+                col_map[field] = headers.index(name)
+                break
+        if field not in col_map:
+            for idx, h in enumerate(headers):
+                if h and any(name in h for name in names):
+                    col_map[field] = idx
+                    break
+    return col_map
+
+
 def _parse_docx_items(file_bytes: bytes) -> list[dict]:
-    """Extract client defects from Word tables and/or structured paragraphs."""
+    """Extract client defects from Word tables (or structured paragraphs when no defect tables exist)."""
     try:
         doc = Document(BytesIO(file_bytes))
     except Exception as exc:
         raise HTTPException(422, f"Could not read Word document: {exc}") from exc
 
-    items: list[dict] = []
-
-    # 1. Extract from Word tables first
-    table_aliases = {
-        "module": ("module", "module name", "section", "page", "feature", "requirement", "area"),
-        "summary": ("summary", "issue", "defect", "bug", "observation", "title", "point", "description", "feedback", "comment"),
-        "description": ("description", "details", "steps", "expected result", "actual result", "notes"),
-        "priority": ("priority",),
-        "severity": ("severity",),
-        "status": ("status", "defect status", "state"),
-        "release": ("release", "target release"),
-        "reported_by": ("reported by", "client", "reviewer", "tester"),
-        "developer": ("developer", "assigned to", "owner"),
-        "comments": ("comments", "remarks", "developer comment", "notes"),
-    }
+    table_items: list[dict] = []
 
     for table in doc.tables:
         if len(table.rows) < 2:
             continue
-        headers = [cell.text.strip().lower() for cell in table.rows[0].cells]
-        col_map: dict[str, int] = {}
-        for field, names in table_aliases.items():
-            for name in names:
-                if name in headers:
-                    col_map[field] = headers.index(name)
-                    break
 
-        if not col_map:
-            # 2-column table fallback: col 0 = module/label, col 1 = observation
-            if len(table.rows[0].cells) >= 2:
-                for row in table.rows:
-                    c0 = row.cells[0].text.strip()
-                    c1 = row.cells[1].text.strip()
-                    imgs: list[tuple[bytes, str]] = []
-                    for cell in row.cells:
-                        imgs.extend(_extract_element_images(cell._element, doc))
-                    if not (c0 or c1 or imgs):
-                        continue
-                    text = c1 or c0
-                    items.append({
-                        "module_name": c0[:150] if (c0 and c1) else None,
-                        "summary": text[:250] if text else "Screenshot observation",
-                        "description": text or None,
-                        "priority": "Medium",
-                        "severity": "Medium",
-                        "status": "Open",
-                        "release": None,
-                        "reported_by": None,
-                        "assigned_developer": None,
-                        "comments": None,
-                        "images": imgs,
-                    })
-            continue
+        # Detect if row 0 is a merged banner row (all cells identical or <= 1 non-empty unique value)
+        row0_texts = [c.text.strip() for c in table.rows[0].cells]
+        distinct0 = {t for t in row0_texts if t}
+        header_row_idx = 1 if (len(distinct0) <= 1 and len(table.rows) >= 3) else 0
+        banner_module = next(iter(distinct0)) if header_row_idx == 1 else None
 
-        for row in table.rows[1:]:
+        headers = [c.text.strip().lower() for c in table.rows[header_row_idx].cells]
+        col_map = _match_table_columns(headers)
+
+        for row in table.rows[header_row_idx + 1:]:
             cells = row.cells
-            get_val = lambda f: cells[col_map[f]].text.strip() if f in col_map and col_map[f] < len(cells) else ""
-            imgs = []
+            cell_texts = [c.text.strip() for c in cells]
+            # Skip repeated header rows or merged sub-banner rows
+            if [t.lower() for t in cell_texts] == headers:
+                continue
+            distinct_row = {t for t in cell_texts if t}
+            imgs: list[tuple[bytes, str]] = []
             for cell in cells:
                 imgs.extend(_extract_element_images(cell._element, doc))
+            if not distinct_row and not imgs:
+                continue
+            if len(distinct_row) == 1 and len(cell_texts) > 2 and not imgs:
+                banner_module = next(iter(distinct_row))[:150]
+                continue
 
+            get_val = lambda f: cell_texts[col_map[f]] if f in col_map and col_map[f] < len(cell_texts) else ""
+
+            ref_val = get_val("ref")
+            mod_val = get_val("module") or banner_module or ""
             summary_src = get_val("summary") or get_val("description") or get_val("comments")
+            if not summary_src and distinct_row:
+                # Fallback: pick the longest meaningful cell in the row
+                used_idxs = {col_map.get(k) for k in ("ref", "priority", "severity", "status", "release") if k in col_map}
+                candidates = [t for i, t in enumerate(cell_texts) if i not in used_idxs and t]
+                summary_src = max(candidates or list(distinct_row), key=len)
+
             if not summary_src and not imgs:
                 continue
+
+            if ref_val and summary_src and not summary_src.startswith(ref_val):
+                summary_text = f"[{ref_val}] {summary_src}"
+            else:
+                summary_text = summary_src or "Screenshot observation"
+
             desc = get_val("description") or summary_src
-            items.append({
-                "module_name": get_val("module")[:150] or None,
-                "summary": (summary_src or "Client defect screenshot")[:250],
+            if ref_val and desc and not desc.startswith(ref_val):
+                desc = f"Ref: {ref_val}\n{desc}"
+
+            sev_raw = get_val("severity")
+            severity = _norm_choice(sev_raw, ("Critical", "High", "Medium", "Low"), "Medium")
+            # Handle "To confirm" / "Confirm" in severity/status
+            status_raw = get_val("status")
+            if not status_raw and "confirm" in sev_raw.lower():
+                status_raw = "Open"
+
+            table_items.append({
+                "module_name": mod_val[:150] or None,
+                "summary": summary_text[:250],
                 "description": desc or None,
                 "priority": _norm_choice(get_val("priority"), ("High", "Medium", "Low"), "Medium"),
-                "severity": _norm_choice(get_val("severity"), ("Critical", "High", "Medium", "Low"), "Medium"),
-                "status": _norm_choice(get_val("status"), ("Open", "In Progress", "Fixed", "Closed", "Deferred"), "Open"),
+                "severity": severity,
+                "status": _norm_choice(status_raw, ("Open", "In Progress", "Fixed", "Closed", "Deferred"), "Open"),
                 "release": get_val("release")[:64] or None,
                 "reported_by": get_val("reported_by")[:120] or None,
                 "assigned_developer": get_val("developer")[:120] or None,
@@ -201,7 +226,11 @@ def _parse_docx_items(file_bytes: bytes) -> list[dict]:
                 "images": imgs,
             })
 
-    # 2. Extract from paragraphs (headings + bullet/numbered points/observations)
+    if table_items:
+        return table_items
+
+    # 2. Fallback for documents without tables: extract from headings + paragraphs
+    items: list[dict] = []
     current_module: str | None = None
     for p in doc.paragraphs:
         text = p.text.strip()
@@ -211,7 +240,6 @@ def _parse_docx_items(file_bytes: bytes) -> list[dict]:
         if not text and not imgs:
             continue
 
-        # Image-only paragraph attaches to previous item if one exists
         if not text and imgs:
             if items:
                 items[-1]["images"].extend(imgs)
@@ -390,6 +418,17 @@ def import_client_defects(
 
     if not parsed:
         raise HTTPException(422, "No defects or observations found in this document.")
+
+    # Replace any previous import of the exact same source filename in this project so re-imports stay clean
+    if filename:
+        for old in db.scalars(
+            select(ClientDefect).where(
+                ClientDefect.project_id == project.id,
+                ClientDefect.source_file == filename[:255],
+            )
+        ).all():
+            db.delete(old)
+        db.flush()
 
     created: list[ClientDefect] = []
     for entry in parsed:
