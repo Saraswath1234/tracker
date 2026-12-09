@@ -969,3 +969,55 @@ def export_rtm_excel(db: Session, project_id: Optional[int] = None, release: Opt
         ],
     )
     return excel_service._bytes(wb)
+
+
+def assign_rtm_release(
+    db: Session,
+    *,
+    release: str,
+    project_id: Optional[int] = None,
+    requirement: Optional[str] = None,
+    row_id: Optional[int] = None,
+) -> int:
+    """Assign a Release (e.g. Jan, Feb) to a specific TestCaseRow or all rows of a Requirement (plus linked Defects)."""
+    clean_release = (release or "").strip()
+    if row_id is not None:
+        row = db.get(TestCaseRow, row_id)
+        if not row:
+            raise HTTPException(404, "Test case row not found.")
+        targets = [row]
+    elif requirement is not None:
+        sheet_stmt = select(TestCaseSheet).where(TestCaseSheet.is_active.is_(True))
+        if project_id is not None:
+            sheet_stmt = sheet_stmt.where(TestCaseSheet.project_id == project_id)
+        sheets = {s.id: s for s in db.scalars(sheet_stmt).all()}
+        if not sheets:
+            return 0
+        rows = list(db.scalars(select(TestCaseRow).where(TestCaseRow.sheet_id.in_(list(sheets.keys())))).all())
+        want = requirement.strip().lower()
+        targets = [
+            r for r in rows
+            if (_find_col_value(r.data_json or {}, "module", "module name", "requirement") or sheets[r.sheet_id].sheet_name).strip().lower() == want
+        ]
+    else:
+        raise HTTPException(400, "Provide either row_id or requirement.")
+
+    defect_ids = [r.linked_defect_id for r in targets if r.linked_defect_id]
+    defect_map: dict[int, Defect] = {}
+    if defect_ids:
+        for d in db.scalars(select(Defect).where(Defect.id.in_(defect_ids), Defect.is_deleted.is_(False))).unique():
+            defect_map[d.id] = d
+
+    for r in targets:
+        data = dict(r.data_json or {})
+        if clean_release:
+            data["Release"] = clean_release
+        else:
+            data.pop("Release", None)
+        r.data_json = data
+        flag_modified(r, "data_json")
+        if r.linked_defect_id and r.linked_defect_id in defect_map:
+            defect_map[r.linked_defect_id].release = clean_release or None
+
+    db.commit()
+    return len(targets)

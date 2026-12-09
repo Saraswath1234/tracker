@@ -27,6 +27,9 @@ export const testCaseService = {
     return request(q ? `/api/test-cases/rtm?${q}` : "/api/test-cases/rtm");
   },
 
+  setRtmRelease: (payload) =>
+    request("/api/test-cases/rtm/release", { method: "PUT", body: payload }),
+
   listSheets: (projectId) =>
     request(projectId ? `/api/test-cases/sheets?project_id=${projectId}` : "/api/test-cases/sheets"),
 

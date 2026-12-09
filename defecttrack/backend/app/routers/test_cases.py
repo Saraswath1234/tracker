@@ -3,6 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -86,6 +87,29 @@ def get_rtm(
     _: User = Depends(_require_non_developer),
 ):
     return test_case_service.get_rtm(db, project_id=project_id, release=release)
+
+
+class RtmReleaseUpdate(BaseModel):
+    release: str = ""
+    project_id: Optional[int] = None
+    requirement: Optional[str] = None
+    row_id: Optional[int] = None
+
+
+@router.put("/rtm/release")
+def update_rtm_release(
+    body: RtmReleaseUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_non_developer),
+):
+    updated = test_case_service.assign_rtm_release(
+        db,
+        release=body.release,
+        project_id=body.project_id,
+        requirement=body.requirement,
+        row_id=body.row_id,
+    )
+    return {"updated": updated}
 
 
 @router.get("/rtm/export")

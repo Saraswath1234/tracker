@@ -59,6 +59,7 @@ export default function RtmPage() {
   const [reqFilter, setReqFilter] = useState("");
   const [readinessFilter, setReadinessFilter] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [savingKey, setSavingKey] = useState(null);
 
   const summary = data?.summary || {};
   const requirements = data?.requirements || [];
@@ -110,6 +111,25 @@ export default function RtmPage() {
   const openRequirement = (reqName) => {
     setReqFilter(reqName);
     setTab("matrix");
+  };
+
+  const assignRelease = async ({ requirement, rowId, release }) => {
+    const key = rowId ? `row-${rowId}` : `req-${requirement}`;
+    setSavingKey(key);
+    try {
+      await testCaseService.setRtmRelease({
+        project_id: pid,
+        requirement: requirement ?? null,
+        row_id: rowId ?? null,
+        release,
+      });
+      await reload({ quiet: true });
+      toast.success(release ? `Release set to ${release}.` : "Release cleared.");
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setSavingKey(null);
+    }
   };
 
   return (
@@ -225,8 +245,19 @@ export default function RtmPage() {
                     >
                       <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-ink">{req.req_id}</td>
                       <td className="px-4 py-3.5 font-medium text-brand-600 hover:underline">{req.requirement}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted">
-                        {(req.releases || []).length ? req.releases.join(", ") : "—"}
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs" onClick={(e) => e.stopPropagation()}>
+                        <select
+                          className="input w-28 py-1 text-xs"
+                          value={(req.releases || []).length === 1 ? req.releases[0] : ""}
+                          disabled={savingKey === `req-${req.requirement}`}
+                          onChange={(e) => assignRelease({ requirement: req.requirement, release: e.target.value })}
+                          aria-label={`Release for ${req.requirement}`}
+                        >
+                          <option value="">{(req.releases || []).length > 1 ? req.releases.join(", ") : "Select…"}</option>
+                          {releaseOptions.map((rel) => (
+                            <option key={rel} value={rel}>{rel}</option>
+                          ))}
+                        </select>
                       </td>
                       <td className="px-4 py-3.5 text-center tabular-nums">{req.total_cases}</td>
                       <td className="px-4 py-3.5 text-center font-medium tabular-nums text-success-600">{req.passed}</td>
@@ -337,8 +368,19 @@ export default function RtmPage() {
                               <span className="text-muted">—</span>
                             )}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted">
-                            {row.release || <span className="text-muted">—</span>}
+                          <td className="whitespace-nowrap px-4 py-3.5 text-xs">
+                            <select
+                              className="input w-24 py-1 text-xs"
+                              value={row.release || ""}
+                              disabled={savingKey === `row-${row.id}`}
+                              onChange={(e) => assignRelease({ rowId: row.id, release: e.target.value })}
+                              aria-label={`Release for ${row.test_case_id}`}
+                            >
+                              <option value="">Select…</option>
+                              {releaseOptions.map((rel) => (
+                                <option key={rel} value={rel}>{rel}</option>
+                              ))}
+                            </select>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-center">
                             <ReadinessBadge status={row.readiness} />
