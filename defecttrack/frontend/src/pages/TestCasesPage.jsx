@@ -396,7 +396,10 @@ export default function TestCasesPage() {
       if (statusFilter !== "ALL" && getEffectiveStatus(r) !== statusFilter) return false;
       if (!search.trim()) return true;
       const q = search.toLowerCase();
-      return Object.values(r.data || {}).some((v) => String(v ?? "").toLowerCase().includes(q));
+      return (
+        String(r.linked_defect_code || "").toLowerCase().includes(q) ||
+        Object.values(r.data || {}).some((v) => String(v ?? "").toLowerCase().includes(q))
+      );
     });
   }, [rows, search, statusFilter]);
 
@@ -776,18 +779,50 @@ export default function TestCasesPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 font-semibold tabular-nums text-brand-700">
-                      Total: {rows.length}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
+                    <button
+                      type="button"
+                      onClick={() => { setStatusFilter("ALL"); setSearch(""); }}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold tabular-nums transition-all ${
+                        statusFilter === "ALL" && !search.trim()
+                          ? "border-brand-500 bg-brand-50 text-brand-700 ring-1 ring-brand-500/30"
+                          : "border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+                      }`}
+                    >
+                      {statusFilter !== "ALL" ? `${statusFilter}: ${filteredRows.length}` : search.trim() ? `Matching: ${filteredRows.length}` : `Total: ${rows.length}`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter((s) => (s === "Pass" ? "ALL" : "Pass"))}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 transition-all ${
+                        statusFilter === "Pass"
+                          ? "border-emerald-600 bg-emerald-500/20 text-emerald-800 ring-1 ring-emerald-500/40"
+                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                      }`}
+                    >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Pass: {passCount}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-rose-700 dark:text-rose-300">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter((s) => (s === "Fail" ? "ALL" : "Fail"))}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 transition-all ${
+                        statusFilter === "Fail"
+                          ? "border-rose-600 bg-rose-500/20 text-rose-800 ring-1 ring-rose-500/40"
+                          : "border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
+                      }`}
+                    >
                       <XCircle className="h-3.5 w-3.5" /> Fail: {failCount}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-500/30 bg-slate-500/10 px-2.5 py-1 text-slate-700 dark:text-slate-300">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter((s) => (s === "Not Run" ? "ALL" : "Not Run"))}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 transition-all ${
+                        statusFilter === "Not Run"
+                          ? "border-slate-600 bg-slate-500/20 text-slate-800 ring-1 ring-slate-500/40"
+                          : "border-slate-500/30 bg-slate-500/10 text-slate-700 hover:bg-slate-500/20 dark:text-slate-300"
+                      }`}
+                    >
                       <Clock className="h-3.5 w-3.5" /> Not Run: {notRunCount}
-                    </span>
+                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
