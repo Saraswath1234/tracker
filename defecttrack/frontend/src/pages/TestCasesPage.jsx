@@ -507,7 +507,16 @@ export default function TestCasesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={currentProject ? `${currentProject.name} — Test Cases` : "Test Cases"}
+        title={
+          <span className="inline-flex items-center gap-2.5">
+            <span>{currentProject ? `${currentProject.name} — Test Cases` : "Test Cases"}</span>
+            {sheets.length > 0 && (
+              <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
+                Total: {sheets.reduce((acc, s) => acc + (s.row_count || 0), 0)}
+              </span>
+            )}
+          </span>
+        }
         subtitle="Import multi-sheet Excel workbooks, edit test cases inline, and execute with automatic defect linking."
         actions={
           <div className="flex items-center gap-2">
@@ -767,6 +776,9 @@ export default function TestCasesPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 font-semibold tabular-nums text-brand-700">
+                      Total: {rows.length}
+                    </span>
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
                       <CheckCircle2 className="h-3.5 w-3.5" /> Pass: {passCount}
                     </span>

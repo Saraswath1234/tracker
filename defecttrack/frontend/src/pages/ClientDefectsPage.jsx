@@ -307,7 +307,16 @@ export default function ClientDefectsPage() {
   return (
     <>
       <PageHeader
-        title="Client Defects"
+        title={
+          <span className="inline-flex items-center gap-2.5">
+            <span>Client Defects</span>
+            {!loading && (
+              <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
+                Total: {items.length}
+              </span>
+            )}
+          </span>
+        }
         description="Import client feedback & observations directly from Word (.docx) or Excel documents."
         actions={
           <div className="flex flex-wrap items-center gap-2.5">

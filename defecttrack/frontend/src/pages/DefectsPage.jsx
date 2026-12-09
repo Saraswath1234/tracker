@@ -150,7 +150,17 @@ export default function DefectsPage() {
 
   return (
     <>
-      <PageHeader title="Defect Management"
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2.5">
+            <span>Defect Management</span>
+            {data?.total != null && (
+              <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
+                Total: {data.total}
+              </span>
+            )}
+          </span>
+        }
         description={selectedProject ? `Project-wise defects, export and import for ${selectedProject.name}.` : "Choose a project to view, export or import its defects."}
         actions={selectedProject && <>
           {selectedIds.length > 0 && (
