@@ -28,6 +28,7 @@ class Defect(TimestampMixin, Base):
     priority_id: Mapped[int] = mapped_column(ForeignKey("priorities.id", ondelete="RESTRICT"), nullable=False)
     severity: Mapped[str | None] = mapped_column(String(32), nullable=True, default="Medium")
     release: Mapped[str | None] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(20), default="QA", nullable=False)
     status_id: Mapped[int] = mapped_column(ForeignKey("statuses.id", ondelete="RESTRICT"), nullable=False)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     assigned_developer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

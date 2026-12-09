@@ -84,6 +84,11 @@ export default function DefectTable({
               <span className="inline-flex items-center gap-1.5">
                 {d.is_new && <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" title="Not opened yet" aria-hidden="true" />}
                 <span>{d.defect_code}</span>
+                {d.source === "CLIENT" && (
+                  <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+                    Client
+                  </span>
+                )}
                 {d.is_new && (
                   <span title="Not opened yet" className="inline-flex items-center rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
                     New

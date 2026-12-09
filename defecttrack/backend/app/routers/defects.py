@@ -23,11 +23,12 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 def list_filters(
     search: str | None = None, project_id: int | None = None, module: str | None = None,
-    priority_id: int | None = None, severity: str | None = None, status_id: str | None = None, developer: str | None = None,
+    priority_id: int | None = None, severity: str | None = None, source: str | None = None,
+    status_id: str | None = None, developer: str | None = None,
     tester: str | None = None, date_from: date | None = None, date_to: date | None = None, open_only: bool = False,
 ) -> dict:
     return {"search": search, "project_id": project_id, "module": module, "priority_id": priority_id, "severity": severity,
-            "status_id": status_id, "developer": developer, "tester": tester, "open_only": open_only,
+            "source": source, "status_id": status_id, "developer": developer, "tester": tester, "open_only": open_only,
             "date_from": date_from, "date_to": date_to + timedelta(days=1) if date_to else None}
 
 
@@ -64,10 +65,20 @@ def import_template(project_id: int | None = None, db: Session = Depends(get_db)
 
 
 @router.post("/defects/import")
-async def import_defects(project_id: int | None = None, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(require_permission(DEFECTS_CREATE))):
-    if not (file.filename or "").lower().endswith(".xlsx"):
-        raise HTTPException(422, "Upload an .xlsx file.")
-    return excel_service.import_defects(db, user, await file.read(), project_id=project_id)
+async def import_defects(
+    project_id: int | None = None,
+    source: str = "QA",
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission(DEFECTS_CREATE)),
+):
+    fname = (file.filename or "").lower()
+    raw = await file.read()
+    if fname.endswith(".docx"):
+        return excel_service.import_word_defects(db, user, raw, project_id=project_id, source="CLIENT")
+    if fname.endswith(".xlsx"):
+        return excel_service.import_defects(db, user, raw, project_id=project_id, source=source)
+    raise HTTPException(422, "Upload an .xlsx or .docx file.")
 
 
 @router.get("/defects/pending-retest", response_model=list[PendingRetestItem])

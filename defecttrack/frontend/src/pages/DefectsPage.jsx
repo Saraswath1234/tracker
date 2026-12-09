@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DefectTable, { DELETE_DEFECT_MESSAGE } from "../components/defects/DefectTable";
 import Button from "../components/ui/Button";
+import { Tabs } from "../components/ui/Form";
 import Modal, { ConfirmDialog } from "../components/ui/Modal";
 import PageHeader from "../components/ui/PageHeader";
 import { EmptyState, ErrorBanner, Spinner } from "../components/ui/States";
@@ -15,7 +16,7 @@ import { downloadFile } from "../services/api";
 import { defectService } from "../services/dataService";
 import { qs } from "../utils/format";
 
-const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "status_id", "tester"];
+const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "source", "status_id", "tester"];
 const TEXT_FILTERS = ["search", "module", "tester"];
 
 function ImportDialog({ project, onClose, onDone }) {
@@ -38,11 +39,11 @@ function ImportDialog({ project, onClose, onDone }) {
       footer={<><Button variant="secondary" onClick={onClose}>{result?.created ? "Done" : "Cancel"}</Button>
         {!result?.created && <Button icon={FileDown} loading={busy} disabled={!file} onClick={run}>Import</Button>}</>}>
       <div className="space-y-4 text-sm">
-        <p className="text-muted">Fill in the template for <b>{project.name}</b>, one defect per row. Rows for any other project are rejected so projects are never mixed.</p>
+        <p className="text-muted">Upload an Excel (<code className="text-xs">.xlsx</code>) sheet or a Client Word document (<code className="text-xs">.docx</code>) for <b>{project.name}</b>. Word documents are automatically tagged as <b>Client Defects</b>.</p>
         <Button variant="secondary" icon={Download} onClick={() => downloadFile(`/api/defects/import-template?project_id=${project.id}`, `${project.code.toLowerCase()}-defect-import-template.xlsx`).catch((e) => setError(e.message))}>Download template</Button>
         <div>
-          <label className="label" htmlFor="import-file">Workbook (.xlsx)</label>
-          <input id="import-file" type="file" accept=".xlsx" onChange={(e) => { setFile(e.target.files[0] || null); setResult(null); }}
+          <label className="label" htmlFor="import-file">Workbook (.xlsx) or Word (.docx)</label>
+          <input id="import-file" type="file" accept=".xlsx,.docx" onChange={(e) => { setFile(e.target.files[0] || null); setResult(null); }}
             className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-line file:bg-white file:px-3 file:py-1.5 file:text-sm" />
         </div>
         <ErrorBanner message={error} />
@@ -190,6 +191,16 @@ export default function DefectsPage() {
         />
       )}
     </>} />
+
+      <Tabs
+        tabs={[
+          { id: "", label: "All Defects" },
+          { id: "QA", label: "QA Defects" },
+          { id: "CLIENT", label: "Client Defects" },
+        ]}
+        active={f.source || ""}
+        onChange={(src) => update({ source: src })}
+      />
 
       <div className="card mb-4 p-4">
         <div className="relative mb-3">

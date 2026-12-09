@@ -338,7 +338,7 @@ def _pick_import_sheet(wb: Workbook):
     return ws, rows, _match_header_columns(header)
 
 
-def import_defects(db: Session, user: User, content: bytes, project_id: int | None = None) -> dict:
+def import_defects(db: Session, user: User, content: bytes, project_id: int | None = None, source: str = "QA") -> dict:
     selected_project = get_import_project(db, user, project_id) if project_id is not None else None
     try:
         wb = load_workbook(BytesIO(content), read_only=False, data_only=True)
@@ -427,6 +427,7 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
                 application_url=val("application_url") or None,
                 developer_name=val("developer") or None,
                 tester_name=val("tester") or None,
+                source=(source or "QA").upper(),
             )))
         except Exception as exc:
             errors.append({"row": n, "errors": [str(e.get("msg", e)) for e in getattr(exc, "errors", lambda: [exc])()]})
@@ -462,6 +463,67 @@ def import_defects(db: Session, user: User, content: bytes, project_id: int | No
             p.unlink(missing_ok=True)
         return {"created": 0, "errors": errors}
     db.commit()
+    return {
+        "created": len(created),
+        "codes": [d.defect_code for d in created],
+        "screenshots_imported": screenshots_imported,
+        "errors": [],
+    }
+
+
+def import_word_defects(
+    db: Session, user: User, content: bytes, project_id: int | None = None, source: str = "CLIENT",
+) -> dict:
+    """Import defects from a Word (.docx) document directly into Defect Management with source='CLIENT'."""
+    from app.services.client_defect_service import _parse_docx_items
+
+    if project_id is None:
+        raise HTTPException(422, "Select a project before importing a Word document.")
+    project = get_import_project(db, user, project_id)
+    parsed = _parse_docx_items(content)
+    if not parsed:
+        raise HTTPException(422, "No defects or observations found in this Word document.")
+
+    priorities = {p.name.lower(): p for p in db.scalars(select(Priority).where(Priority.is_active))}
+    default_priority = priorities.get("medium") or next(iter(priorities.values()), None)
+    statuses_by_name = {s.name.lower(): s for s in db.scalars(select(Status))}
+    att_rules = get_setting(db, "attachments")
+
+    created: list[Defect] = []
+    written_files: list[Path] = []
+    screenshots_imported = 0
+
+    try:
+        for entry in parsed:
+            prio = priorities.get((entry.get("priority") or "").lower()) or default_priority
+            body = DefectCreate(
+                project_id=project.id,
+                module_name=(entry.get("module_name") or "Client Feedback")[:120],
+                summary=(entry.get("summary") or "Client observation")[:255],
+                description=entry.get("description") or entry.get("summary") or "Client observation",
+                priority_id=prio.id,
+                severity=entry.get("severity") or "Medium",
+                release=entry.get("release"),
+                environment="Production",
+                developer_name=entry.get("assigned_developer"),
+                tester_name=entry.get("reported_by") or user.full_name,
+                source=(source or "CLIENT").upper(),
+            )
+            d = defect_service.create_defect(db, user, body, commit=False)
+            st = statuses_by_name.get((entry.get("status") or "").lower())
+            if st is not None and st.id != d.status_id:
+                d.status_id = st.id
+            raw_imgs = [raw for raw, _ in entry.get("images") or []]
+            if raw_imgs:
+                screenshots_imported += _save_imported_images(db, user, d, raw_imgs, att_rules, written_files)
+            created.append(d)
+        db.commit()
+    except Exception:
+        db.rollback()
+        for p in written_files:
+            p.unlink(missing_ok=True)
+        raise
+
     return {
         "created": len(created),
         "codes": [d.defect_code for d in created],
