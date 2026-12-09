@@ -19,8 +19,13 @@ export const testCaseService = {
   getMetrics: (projectId) =>
     request(projectId ? `/api/test-cases/metrics?project_id=${projectId}` : "/api/test-cases/metrics"),
 
-  getRtm: (projectId) =>
-    request(projectId ? `/api/test-cases/rtm?project_id=${projectId}` : "/api/test-cases/rtm"),
+  getRtm: (projectId, release) => {
+    const params = new URLSearchParams();
+    if (projectId) params.set("project_id", String(projectId));
+    if (release) params.set("release", release);
+    const q = params.toString();
+    return request(q ? `/api/test-cases/rtm?${q}` : "/api/test-cases/rtm");
+  },
 
   listSheets: (projectId) =>
     request(projectId ? `/api/test-cases/sheets?project_id=${projectId}` : "/api/test-cases/sheets"),

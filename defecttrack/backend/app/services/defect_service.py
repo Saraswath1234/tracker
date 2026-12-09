@@ -25,7 +25,7 @@ from app.utilities import permissions as P
 
 CONTENT_FIELDS = {
     "module_name": "Module", "summary": "Summary", "description": "Description", "environment": "Environment",
-    "application_url": "Application URL", "severity": "Severity",
+    "application_url": "Application URL", "severity": "Severity", "release": "Release",
 }
 
 
@@ -227,6 +227,7 @@ def create_defect(db: Session, user: User, body: DefectCreate, commit: bool = Tr
         module_id=module.id if module else None, module_name=module.name if module else body.module_name,
         summary=body.summary, description=body.description, environment=body.environment,
         application_url=body.application_url, priority_id=priority.id, severity=body.severity or "Medium",
+        release=body.release,
         status_id=db.scalar(select(Status.id).where(Status.is_initial).order_by(Status.sort_order)) or status_by_code(db, "OPEN").id,
         created_by_id=user.id,
         developer_name=dev.full_name if dev else body.developer_name, assigned_developer_id=dev.id if dev else None,

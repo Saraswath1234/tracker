@@ -21,8 +21,9 @@ const REQUIRED = {
 };
 const EMPTY = {
   module_name: "", summary: "", description: "",
-  priority_id: "", severity: "Medium", environment: "", application_url: "", developer_name: "", tester_name: ""
+  priority_id: "", severity: "Medium", release: "", environment: "", application_url: "", developer_name: "", tester_name: ""
 };
+const RELEASE_OPTIONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Create (from a project page: /projects/:projectId/defects/new) or edit (/defects/:id/edit). */
 export default function DefectFormPage() {
@@ -47,7 +48,7 @@ export default function DefectFormPage() {
     const d = existing.data;
     if (!d) return;
     setForm({
-      module_name: d.module_name || "", summary: d.summary, description: d.description || "", priority_id: String(d.priority.id), severity: d.severity || "Medium",
+      module_name: d.module_name || "", summary: d.summary, description: d.description || "", priority_id: String(d.priority.id), severity: d.severity || "Medium", release: d.release || "",
       environment: d.environment || "", application_url: d.application_url || "", developer_name: d.developer_name || "", tester_name: d.tester_name || "",
     });
   }, [existing.data]);
@@ -179,6 +180,12 @@ export default function DefectFormPage() {
                   </label>
                 ))}
               </div>
+            </Field>
+            <Field label="Release" htmlFor="f-release" hint="Optional. Target release or month (e.g. Jan, Feb, v1.2).">
+              <input id="f-release" list="release-options" className="input" value={form.release} onChange={set("release")} maxLength={64} placeholder="e.g. Jan" />
+              <datalist id="release-options">
+                {RELEASE_OPTIONS.map((r) => <option key={r} value={r} />)}
+              </datalist>
             </Field>
             <Field label="Tester name" required error={errors.tester_name} htmlFor="f-tester_name">
               <input id="f-tester_name" className={inputClass(errors.tester_name)} value={form.tester_name} onChange={set("tester_name")} maxLength={120}

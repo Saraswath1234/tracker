@@ -1,4 +1,4 @@
-import { AlertTriangle, Bug, CheckCircle2, Clock, FileUp, GitCompareArrows, Search } from "lucide-react";
+import { AlertTriangle, Bug, Clock, FileUp, GitCompareArrows, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { StatusBadge } from "../components/ui/Badge";
@@ -13,11 +13,14 @@ import { useAsync } from "../hooks/useAsync";
 import { downloadFile } from "../services/api";
 import { testCaseService } from "../services/testCaseService";
 
+const STANDARD_RELEASES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 function ReadinessBadge({ status }) {
   const styles = {
     Ready: "bg-success-50 text-success-700 border-success-200",
     Verified: "bg-success-50 text-success-700 border-success-200",
     Impacted: "bg-danger-50 text-danger-700 border-danger-200",
+    Deferred: "bg-slate-100 text-slate-700 border-slate-300",
     "In Progress": "bg-warning-50 text-warning-700 border-warning-200",
     Pending: "bg-canvas text-muted border-line",
   };
@@ -45,7 +48,11 @@ export default function RtmPage() {
   const { projectId, selectedProject } = useAppData();
   const toast = useToast();
   const pid = projectId === "all" ? null : Number(projectId);
-  const { data, loading, error, reload } = useAsync(() => testCaseService.getRtm(pid), [pid]);
+  const [releaseFilter, setReleaseFilter] = useState("");
+  const { data, loading, error, reload } = useAsync(
+    () => testCaseService.getRtm(pid, releaseFilter || null),
+    [pid, releaseFilter]
+  );
 
   const [tab, setTab] = useState("summary");
   const [search, setSearch] = useState("");
@@ -56,6 +63,10 @@ export default function RtmPage() {
   const summary = data?.summary || {};
   const requirements = data?.requirements || [];
   const rows = data?.rows || [];
+  const releaseOptions = useMemo(() => {
+    const merged = new Set([...(data?.releases || []), ...STANDARD_RELEASES]);
+    return [...merged];
+  }, [data?.releases]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -64,10 +75,12 @@ export default function RtmPage() {
       if (readinessFilter && r.readiness !== readinessFilter) return false;
       if (!q) return true;
       return [
+        r.req_id,
         r.requirement,
         r.sub_feature,
         r.test_case_id,
         r.scenario,
+        r.release,
         r.linked_defect?.defect_code,
         r.linked_defect?.status_name,
       ]
@@ -79,7 +92,11 @@ export default function RtmPage() {
   const exportExcel = async () => {
     setExporting(true);
     try {
-      const path = pid ? `/api/test-cases/rtm/export?project_id=${pid}` : "/api/test-cases/rtm/export";
+      const params = new URLSearchParams();
+      if (pid) params.set("project_id", String(pid));
+      if (releaseFilter) params.set("release", releaseFilter);
+      const q = params.toString();
+      const path = q ? `/api/test-cases/rtm/export?${q}` : "/api/test-cases/rtm/export";
       const file = selectedProject ? `${selectedProject.code.toLowerCase()}-rtm.xlsx` : "rtm-traceability-matrix.xlsx";
       await downloadFile(path, file);
       toast.success("RTM Excel exported.");
@@ -99,10 +116,21 @@ export default function RtmPage() {
     <>
       <PageHeader
         title="Requirement Traceability Matrix (RTM)"
-        description="Live end-to-end traceability across Requirements, Test Cases, Execution Results, and Linked Defects."
+        description="Release-wise traceability across ReqID, Test ID, Defect ID, and Defect Status (Open / Closed / Deferred)."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <ProjectFilter />
+            <select
+              className="input w-36 py-2 text-sm"
+              value={releaseFilter}
+              onChange={(e) => setReleaseFilter(e.target.value)}
+              aria-label="Filter by Release"
+            >
+              <option value="">All Releases</option>
+              {releaseOptions.map((rel) => (
+                <option key={rel} value={rel}>{rel}</option>
+              ))}
+            </select>
             <Button variant="secondary" icon={FileUp} loading={exporting} onClick={exportExcel} disabled={!rows.length}>
               Export RTM
             </Button>
@@ -116,8 +144,10 @@ export default function RtmPage() {
         <Spinner label="Building RTM" />
       ) : rows.length === 0 ? (
         <div className="card">
-          <EmptyState icon={GitCompareArrows} title="No traceability data yet">
-            Import Test Cases for {selectedProject ? selectedProject.name : "a project"} to generate the Requirement Traceability Matrix automatically.
+          <EmptyState icon={GitCompareArrows} title={releaseFilter ? `No RTM entries for ${releaseFilter}` : "No traceability data yet"}>
+            {releaseFilter
+              ? "Try choosing 'All Releases' or assign defects/test cases to this release."
+              : `Import Test Cases for ${selectedProject ? selectedProject.name : "a project"} to generate the Requirement Traceability Matrix automatically.`}
           </EmptyState>
         </div>
       ) : (
@@ -151,9 +181,11 @@ export default function RtmPage() {
               </p>
             </div>
             <div className="card p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-muted">Open Linked Defects</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-muted">Linked Defects</p>
               <p className="mt-1.5 text-2xl font-bold tabular-nums text-danger-600">{summary.open_defects}</p>
-              <p className="mt-1 text-xs text-muted">Active defects blocking requirement sign-off</p>
+              <p className="mt-1 text-xs text-muted">
+                Open · <span className="font-medium text-ink">{summary.deferred_defects || 0} Deferred</span>
+              </p>
             </div>
           </div>
 
@@ -171,12 +203,14 @@ export default function RtmPage() {
               <TableShell>
                 <thead className={theadClass}>
                   <tr>
+                    <Th>Req ID</Th>
                     <Th>Requirement</Th>
+                    <Th>Release</Th>
                     <Th className="text-center">Test Cases</Th>
                     <Th className="text-center">Passed</Th>
                     <Th className="text-center">Failed</Th>
-                    <Th className="text-center">Not Run</Th>
                     <Th className="text-center">Open Defects</Th>
+                    <Th className="text-center">Deferred</Th>
                     <Th className="min-w-[160px]">Coverage</Th>
                     <Th className="text-center">Readiness</Th>
                   </tr>
@@ -189,11 +223,14 @@ export default function RtmPage() {
                       className={`${rowClass} cursor-pointer`}
                       title="Click to inspect test cases & defects for this requirement"
                     >
+                      <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-ink">{req.req_id}</td>
                       <td className="px-4 py-3.5 font-medium text-brand-600 hover:underline">{req.requirement}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted">
+                        {(req.releases || []).length ? req.releases.join(", ") : "—"}
+                      </td>
                       <td className="px-4 py-3.5 text-center tabular-nums">{req.total_cases}</td>
                       <td className="px-4 py-3.5 text-center font-medium tabular-nums text-success-600">{req.passed}</td>
                       <td className="px-4 py-3.5 text-center font-medium tabular-nums text-danger-600">{req.failed}</td>
-                      <td className="px-4 py-3.5 text-center tabular-nums text-muted">{req.not_run}</td>
                       <td className="px-4 py-3.5 text-center font-medium tabular-nums">
                         {req.open_defects > 0 ? (
                           <span className="inline-flex items-center gap-1 text-danger-600">
@@ -203,6 +240,9 @@ export default function RtmPage() {
                         ) : (
                           <span className="text-muted">0</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-muted">
+                        {req.deferred_defects || 0}
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-2">
@@ -227,7 +267,7 @@ export default function RtmPage() {
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                   <input
                     className="input pl-9"
-                    placeholder="Search requirement, sub feature, test case ID, scenario, or defect ID…"
+                    placeholder="Search ReqID, requirement, test ID, scenario, release, or defect ID…"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -235,13 +275,14 @@ export default function RtmPage() {
                 <select className="input sm:w-56" value={reqFilter} onChange={(e) => setReqFilter(e.target.value)} aria-label="Filter by requirement">
                   <option value="">All requirements</option>
                   {requirements.map((r) => (
-                    <option key={r.requirement} value={r.requirement}>{r.requirement}</option>
+                    <option key={r.requirement} value={r.requirement}>{r.req_id} · {r.requirement}</option>
                   ))}
                 </select>
                 <select className="input sm:w-44" value={readinessFilter} onChange={(e) => setReadinessFilter(e.target.value)} aria-label="Filter by readiness">
                   <option value="">All statuses</option>
                   <option value="Verified">Verified</option>
                   <option value="Impacted">Impacted</option>
+                  <option value="Deferred">Deferred</option>
                   <option value="Pending">Pending</option>
                 </select>
               </div>
@@ -253,23 +294,24 @@ export default function RtmPage() {
                   <TableShell>
                     <thead className={theadClass}>
                       <tr>
+                        <Th>Req ID</Th>
                         <Th>Requirement</Th>
-                        <Th>Sub Features</Th>
-                        <Th>Test Case ID</Th>
-                        <Th className="min-w-[280px]">Test Scenario</Th>
+                        <Th>Test ID</Th>
+                        <Th className="min-w-[260px]">Test Scenario</Th>
                         <Th className="text-center">Execution</Th>
-                        <Th>Linked Defect</Th>
+                        <Th>Defect ID</Th>
                         <Th>Defect Status</Th>
+                        <Th>Release</Th>
                         <Th className="text-center">Readiness</Th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredRows.map((row) => (
                         <tr key={row.id} className={rowClass}>
+                          <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-ink">{row.req_id}</td>
                           <td className="whitespace-nowrap px-4 py-3.5 font-medium text-ink">{row.requirement}</td>
-                          <td className="px-4 py-3.5 text-ink/90">{row.sub_feature || <span className="text-muted">—</span>}</td>
                           <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-ink">{row.test_case_id}</td>
-                          <td className="max-w-[380px] px-4 py-3.5 text-ink/90">
+                          <td className="max-w-[360px] px-4 py-3.5 text-ink/90">
                             <span className="line-clamp-2" title={row.scenario}>{row.scenario || "—"}</span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-center">
@@ -294,6 +336,9 @@ export default function RtmPage() {
                             ) : (
                               <span className="text-muted">—</span>
                             )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted">
+                            {row.release || <span className="text-muted">—</span>}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-center">
                             <ReadinessBadge status={row.readiness} />

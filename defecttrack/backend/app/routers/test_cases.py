@@ -81,19 +81,21 @@ def get_metrics(
 @router.get("/rtm")
 def get_rtm(
     project_id: Optional[int] = None,
+    release: Optional[str] = None,
     db: Session = Depends(get_db),
     _: User = Depends(_require_non_developer),
 ):
-    return test_case_service.get_rtm(db, project_id=project_id)
+    return test_case_service.get_rtm(db, project_id=project_id, release=release)
 
 
 @router.get("/rtm/export")
 def export_rtm(
     project_id: Optional[int] = None,
+    release: Optional[str] = None,
     db: Session = Depends(get_db),
     _: User = Depends(_require_non_developer),
 ):
-    data = test_case_service.export_rtm_excel(db, project_id=project_id)
+    data = test_case_service.export_rtm_excel(db, project_id=project_id, release=release)
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

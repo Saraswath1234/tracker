@@ -42,12 +42,15 @@ STATUSES = [  # code, name, colour, order, initial, closed
     ("ACCEPTED", "Accepted", "#5B9E6B", 4, False, False),
     ("REOPENED", "Reopened", "#B5527A", 5, False, False),
     ("CLOSED", "Closed", "#6B7A8C", 6, False, True),
+    ("DEFERRED", "Deferred", "#64748B", 7, False, False),
 ]
 
 LEADS = ["ADMIN", "TEST_LEAD"]
 TRANSITIONS = [  # from, to, roles, requires comment
     ("OPEN", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
+    ("OPEN", "DEFERRED", ["DEVELOPER", *LEADS], True),
     ("ACCEPTED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
+    ("ACCEPTED", "DEFERRED", ["DEVELOPER", *LEADS], True),
     ("ACCEPTED", "OPEN", ["TESTER", *LEADS], True),
     ("ACCEPTED", "CLOSED", ["TESTER", *LEADS], True),
     ("READY_FOR_RETEST", "CLOSED", ["TESTER", *LEADS], True),
@@ -55,6 +58,9 @@ TRANSITIONS = [  # from, to, roles, requires comment
     ("READY_FOR_RETEST", "OPEN", ["TESTER", *LEADS], True),
     ("CLOSED", "OPEN", ["TESTER", *LEADS], True),
     ("REOPENED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
+    ("REOPENED", "DEFERRED", ["DEVELOPER", *LEADS], True),
+    ("DEFERRED", "OPEN", ["TESTER", "DEVELOPER", *LEADS], False),
+    ("DEFERRED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
 ]
 
 TEAM_TESTERS = ["Varsha", "Sivasri", "Saraswathi", "Akilesh", "Sakthibalaji", "Sree Gousalya"]
@@ -509,6 +515,7 @@ def init_db_core(demo: bool = False) -> None:
     with SessionLocal() as db, db.begin():
         db.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS has_admin_access BOOLEAN NOT NULL DEFAULT false"))
         db.execute(text("ALTER TABLE defects ADD COLUMN IF NOT EXISTS severity VARCHAR(32) DEFAULT 'Medium'"))
+        db.execute(text("ALTER TABLE defects ADD COLUMN IF NOT EXISTS release VARCHAR(64)"))
         db.execute(text("ALTER TABLE defect_comments ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES defect_comments(id) ON DELETE SET NULL"))
         seed_reference(db)
         seed_lead(db)

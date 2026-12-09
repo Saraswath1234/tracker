@@ -196,6 +196,12 @@ export default function DefectDetailsPage() {
               <span className="text-xs font-medium text-muted">Priority:</span>
               <PriorityBadge name={d.priority.name} />
             </span>
+            {d.release && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-xs font-medium text-muted">Release:</span>
+                <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink">{d.release}</span>
+              </span>
+            )}
             {d.sla_breached && <span className="rounded-full bg-danger-50 px-2 py-0.5 text-xs font-medium text-danger-600">Past SLA · open {d.age_days} days</span>}
           </div>
           <h1 className="sr-only">{d.summary}</h1>
