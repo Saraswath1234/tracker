@@ -5,6 +5,7 @@ import { useAuth } from "./context/AuthContext";
 import AppLayout from "./layouts/AppLayout";
 import LoginPage from "./pages/LoginPage";
 import ActivityPage from "./pages/ActivityPage";
+import ClientDefectsPage from "./pages/ClientDefectsPage";
 import DashboardPage from "./pages/DashboardPage";
 import DefectDetailsPage from "./pages/DefectDetailsPage";
 import DefectFormPage from "./pages/DefectFormPage";
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:id" element={<ProjectDetailPage />} />
         <Route path="/defects" element={<DefectsPage />} />
+        <Route path="/client-defects" element={<ClientDefectsPage />} />
         <Route element={<RequirePermission permission="defects.create" />}>
           <Route path="/projects/:projectId/defects/new" element={<DefectFormPage />} />
         </Route>
