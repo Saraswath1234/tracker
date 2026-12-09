@@ -125,7 +125,11 @@ export default function DefectsPage() {
     };
   }, [reload]);
 
-  const activeFilters = FILTER_KEYS.filter((k) => k !== "project_id" && f[k]).length;
+  const activeFilters = FILTER_KEYS.filter((k) => k !== "project_id" && k !== "source" && f[k]).length;
+  const activeStatusName = statuses.find((s) => String(s.id) === String(f.status_id))?.name;
+  const activePriorityName = priorities.find((p) => String(p.id) === String(f.priority_id))?.name;
+  const countParts = [activeStatusName, activePriorityName, f.severity].filter(Boolean);
+  const countLabel = countParts.length ? countParts.join(" · ") : (f.source === "CLIENT" ? "Client Total" : f.source === "QA" ? "QA Total" : "Total");
   const canCreate = hasPermission("defects.create");
   const canDelete = hasPermission("records.delete");
   const canEdit = canCreate || canDelete;
@@ -157,7 +161,7 @@ export default function DefectsPage() {
             <span>Defect Management</span>
             {data?.total != null && (
               <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
-                Total: {data.total}
+                {countLabel}: {data.total}
               </span>
             )}
           </span>
@@ -228,7 +232,7 @@ export default function DefectsPage() {
           <input className="input" placeholder="Tester" aria-label="Filter by tester" value={texts.tester} onChange={(e) => setTexts({ ...texts, tester: e.target.value })} />
         </div>
         {activeFilters > 0 && (
-          <button onClick={() => { setTexts(Object.fromEntries(TEXT_FILTERS.map((k) => [k, ""]))); update(Object.fromEntries(FILTER_KEYS.filter((k) => k !== "project_id").map((k) => [k, ""]))); }}
+          <button onClick={() => { setTexts(Object.fromEntries(TEXT_FILTERS.map((k) => [k, ""]))); update(Object.fromEntries(FILTER_KEYS.filter((k) => k !== "project_id" && k !== "source").map((k) => [k, ""]))); }}
             className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700">
             <X className="h-3.5 w-3.5" /> Clear {activeFilters} filter{activeFilters > 1 ? "s" : ""}
           </button>
