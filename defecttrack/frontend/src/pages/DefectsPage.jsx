@@ -130,7 +130,7 @@ export default function DefectsPage({ forcedSource = null }) {
   const activeStatusName = statuses.find((s) => String(s.id) === String(f.status_id))?.name;
   const activePriorityName = priorities.find((p) => String(p.id) === String(f.priority_id))?.name;
   const countParts = [activeStatusName, activePriorityName, f.severity].filter(Boolean);
-  const countLabel = countParts.length ? countParts.join(" · ") : (f.source === "CLIENT" ? "Client Total" : f.source === "QA" ? "QA Total" : "Total");
+  const countLabel = countParts.length ? countParts.join(" · ") : (f.source === "CLIENT" ? "Client Total" : f.source === "QA" ? "QA Team Total" : "Total");
   const canCreate = hasPermission("defects.create");
   const canDelete = hasPermission("records.delete");
   const canEdit = canCreate || canDelete;
@@ -201,7 +201,7 @@ export default function DefectsPage({ forcedSource = null }) {
         <Tabs
           tabs={[
             { id: "", label: "All Defects" },
-            { id: "QA", label: "QA Defects" },
+            { id: "QA", label: "QA Team Defects" },
             { id: "CLIENT", label: "Client Defects" },
           ]}
           active={f.source || ""}
