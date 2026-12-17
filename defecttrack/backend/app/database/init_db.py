@@ -48,9 +48,9 @@ STATUSES = [  # code, name, colour, order, initial, closed
 LEADS = ["ADMIN", "TEST_LEAD"]
 TRANSITIONS = [  # from, to, roles, requires comment
     ("OPEN", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
-    ("OPEN", "DEFERRED", ["DEVELOPER", *LEADS], True),
+    ("OPEN", "DEFERRED", LEADS, True),
     ("ACCEPTED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
-    ("ACCEPTED", "DEFERRED", ["DEVELOPER", *LEADS], True),
+    ("ACCEPTED", "DEFERRED", LEADS, True),
     ("ACCEPTED", "OPEN", ["TESTER", *LEADS], True),
     ("ACCEPTED", "CLOSED", ["TESTER", *LEADS], True),
     ("READY_FOR_RETEST", "CLOSED", ["TESTER", *LEADS], True),
@@ -58,8 +58,8 @@ TRANSITIONS = [  # from, to, roles, requires comment
     ("READY_FOR_RETEST", "OPEN", ["TESTER", *LEADS], True),
     ("CLOSED", "OPEN", ["TESTER", *LEADS], True),
     ("REOPENED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
-    ("REOPENED", "DEFERRED", ["DEVELOPER", *LEADS], True),
-    ("DEFERRED", "OPEN", ["TESTER", "DEVELOPER", *LEADS], False),
+    ("REOPENED", "DEFERRED", LEADS, True),
+    ("DEFERRED", "OPEN", ["TESTER", *LEADS], False),
     ("DEFERRED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
 ]
 
