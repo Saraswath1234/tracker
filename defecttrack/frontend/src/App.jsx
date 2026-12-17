@@ -47,6 +47,7 @@ export default function App() {
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:id" element={<ProjectDetailPage />} />
         <Route path="/defects" element={<DefectsPage />} />
+        <Route path="/internal-defects" element={<DefectsPage forcedSource="QA" />} />
         <Route path="/client-defects" element={<DefectsPage forcedSource="CLIENT" />} />
         <Route element={<RequirePermission permission="defects.create" />}>
           <Route path="/projects/:projectId/defects/new" element={<DefectFormPage />} />
