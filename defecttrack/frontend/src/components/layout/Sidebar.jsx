@@ -58,51 +58,51 @@ export default function Sidebar({ open, onClose }) {
             <X className="h-5 w-5" />
           </button>
         </div>
-        <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3">
           {groups.map((group) => {
             const GroupIcon = group.icon;
             const isOpen = Boolean(openGroups[group.key]);
             const hasActive = group.items.some((i) => pathname.startsWith(i.to));
             return (
-              <div key={group.key} className="space-y-0.5">
+              <div key={group.key}>
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.key)}
                   aria-expanded={isOpen}
-                  className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wider transition-colors ${
-                    hasActive ? "text-white" : "text-navy-300 hover:bg-navy-800/50 hover:text-white"
+                  className={`relative flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                    hasActive
+                      ? "bg-navy-800 font-medium text-white"
+                      : "text-navy-200 hover:bg-navy-800/60 hover:text-white"
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <GroupIcon className="h-4 w-4 shrink-0 opacity-80" strokeWidth={1.75} />
-                    <span>{group.label}</span>
+                  {hasActive && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-brand-600" aria-hidden />}
+                  <span className="flex min-w-0 items-center gap-3">
+                    <GroupIcon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+                    <span className="truncate">{group.label}</span>
                   </span>
                   {isOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <ChevronDown className="h-4 w-4 shrink-0 opacity-75" />
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <ChevronRight className="h-4 w-4 shrink-0 opacity-75" />
                   )}
                 </button>
                 {isOpen && (
-                  <div className="ml-3 space-y-0.5 border-l border-navy-800 pl-2">
+                  <div className="ml-5 mt-0.5 space-y-0.5 border-l border-navy-700/70 pl-2.5">
                     {group.items.map(({ to, label, icon: Icon }) => (
                       <NavLink
                         key={to}
                         to={to}
                         onClick={onClose}
                         className={({ isActive }) =>
-                          `relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors ${
-                            isActive ? "bg-navy-800 font-medium text-white" : "text-navy-200 hover:bg-navy-800/60 hover:text-white"
+                          `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${
+                            isActive
+                              ? "bg-navy-800/80 font-medium text-white"
+                              : "text-navy-200 hover:bg-navy-800/50 hover:text-white"
                           }`
                         }
                       >
-                        {({ isActive }) => (
-                          <>
-                            {isActive && <span className="absolute inset-y-1 left-0 w-[3px] rounded-r bg-brand-600" aria-hidden />}
-                            <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                            <span className="truncate">{label}</span>
-                          </>
-                        )}
+                        <Icon className="h-4 w-4 shrink-0 opacity-85" strokeWidth={1.75} />
+                        <span className="truncate">{label}</span>
                       </NavLink>
                     ))}
                   </div>
