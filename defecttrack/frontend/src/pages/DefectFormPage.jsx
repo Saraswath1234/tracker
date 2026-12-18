@@ -21,10 +21,11 @@ const REQUIRED = {
 };
 const EMPTY = {
   module_name: "", summary: "", description: "",
-  priority_id: "", severity: "Medium", release: "", testing_phase: "", environment: "", application_url: "", developer_name: "", tester_name: ""
+  priority_id: "", severity: "Medium", release: "", testing_phase: "", rca: "", environment: "", application_url: "", developer_name: "", tester_name: ""
 };
 const RELEASE_OPTIONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
+const RCA_OPTIONS = ["Known Issue", "Data Issue", "Code", "Requirement Issue", "Environment Issue"];
 
 /** Create (from a project page: /projects/:projectId/defects/new) or edit (/defects/:id/edit). */
 export default function DefectFormPage() {
@@ -49,7 +50,7 @@ export default function DefectFormPage() {
     const d = existing.data;
     if (!d) return;
     setForm({
-      module_name: d.module_name || "", summary: d.summary, description: d.description || "", priority_id: String(d.priority.id), severity: d.severity || "Medium", release: d.release || "", testing_phase: d.testing_phase || "",
+      module_name: d.module_name || "", summary: d.summary, description: d.description || "", priority_id: String(d.priority.id), severity: d.severity || "Medium", release: d.release || "", testing_phase: d.testing_phase || "", rca: d.rca || "",
       environment: d.environment || "", application_url: d.application_url || "", developer_name: d.developer_name || "", tester_name: d.tester_name || "",
     });
   }, [existing.data]);
@@ -186,6 +187,12 @@ export default function DefectFormPage() {
               <select id="f-testing_phase" className="input" value={form.testing_phase} onChange={set("testing_phase")}>
                 <option value="">Select phase</option>
                 {TESTING_PHASES.map((ph) => <option key={ph} value={ph}>{ph}</option>)}
+              </select>
+            </Field>
+            <Field label="RCA (Root Cause Analysis)" htmlFor="f-rca">
+              <select id="f-rca" className="input" value={form.rca} onChange={set("rca")}>
+                <option value="">Select RCA</option>
+                {RCA_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
               </select>
             </Field>
             <Field label="Release" htmlFor="f-release" hint="Optional. Target release or month (e.g. Jan, Feb, v1.2).">

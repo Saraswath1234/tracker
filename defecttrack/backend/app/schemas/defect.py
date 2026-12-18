@@ -25,11 +25,12 @@ class DefectBase(BaseModel):
     severity: str | None = Field(default="Medium", max_length=32)
     release: str | None = Field(default=None, max_length=64)
     testing_phase: str | None = Field(default=None, max_length=64)
+    rca: str | None = Field(default=None, max_length=64)
     source: str = Field(default="QA", max_length=20)
 
     _strip = field_validator(
         "module_name", "developer_name", "tester_name", "summary", "description",
-        "environment", "application_url", "release", "testing_phase", mode="before",
+        "environment", "application_url", "release", "testing_phase", "rca", mode="before",
     )(_clean)
 
     @field_validator("application_url")
@@ -126,6 +127,7 @@ class DefectListItem(ORMModel):
     severity: str | None = "Medium"
     release: str | None = None
     testing_phase: str | None = None
+    rca: str | None = None
     source: str = "QA"
     status: StatusRef
     assigned_developer: UserRef | None

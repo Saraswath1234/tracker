@@ -25,7 +25,7 @@ from app.utilities import permissions as P
 
 CONTENT_FIELDS = {
     "module_name": "Module", "summary": "Summary", "description": "Description", "environment": "Environment",
-    "application_url": "Application URL", "severity": "Severity", "release": "Release", "testing_phase": "Testing Phase",
+    "application_url": "Application URL", "severity": "Severity", "release": "Release", "testing_phase": "Testing Phase", "rca": "RCA",
 }
 
 
@@ -227,7 +227,7 @@ def create_defect(db: Session, user: User, body: DefectCreate, commit: bool = Tr
         module_id=module.id if module else None, module_name=module.name if module else body.module_name,
         summary=body.summary, description=body.description, environment=body.environment,
         application_url=body.application_url, priority_id=priority.id, severity=body.severity or "Medium",
-        release=body.release, testing_phase=body.testing_phase, source=(body.source or "QA").upper(),
+        release=body.release, testing_phase=body.testing_phase, rca=body.rca, source=(body.source or "QA").upper(),
         status_id=db.scalar(select(Status.id).where(Status.is_initial).order_by(Status.sort_order)) or status_by_code(db, "OPEN").id,
         created_by_id=user.id,
         developer_name=dev.full_name if dev else body.developer_name, assigned_developer_id=dev.id if dev else None,
@@ -646,7 +646,7 @@ def filtered_query(db: Session, user: User, f: dict) -> Select:
     if q := (f.get("search") or "").strip():
         like = f"%{q}%"
         stmt = stmt.where(or_(Defect.defect_code.ilike(like), Defect.summary.ilike(like)))
-    for key, col in (("project_id", Defect.project_id), ("priority_id", Defect.priority_id), ("severity", Defect.severity), ("testing_phase", Defect.testing_phase), ("source", Defect.source)):
+    for key, col in (("project_id", Defect.project_id), ("priority_id", Defect.priority_id), ("severity", Defect.severity), ("testing_phase", Defect.testing_phase), ("rca", Defect.rca), ("source", Defect.source)):
         if f.get(key):
             stmt = stmt.where(col == (f[key].upper() if key == "source" else f[key]))
     for key, col in (("module", Defect.module_name), ("developer", Defect.developer_name), ("tester", Defect.tester_name)):

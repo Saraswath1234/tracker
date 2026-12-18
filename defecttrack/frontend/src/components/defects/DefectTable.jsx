@@ -1,13 +1,33 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useToast } from "../../context/ToastContext";
+import { defectService } from "../../services/dataService";
 import { PriorityBadge, SeverityBadge, StatusBadge } from "../ui/Badge";
 import { SortHeader, TableShell, Th, rowClass, theadClass } from "../ui/Table";
 import { fmtDate } from "../../utils/format";
 
+export const RCA_OPTIONS = ["Known Issue", "Data Issue", "Code", "Requirement Issue", "Environment Issue"];
+
 /** The defect list table, shared by Defect Management and the project page. */
 export default function DefectTable({
   items, sort, order, onSort, loading, showProject = true,
-  selectedIds, onToggle, onToggleAll,
+  selectedIds, onToggle, onToggleAll, onUpdated,
 }) {
+  const toast = useToast();
+  const [savingRcaId, setSavingRcaId] = useState(null);
+  const handleRcaChange = async (d, value) => {
+    setSavingRcaId(d.id);
+    try {
+      await defectService.update(d.id, { rca: value || null });
+      toast.success(value ? `${d.defect_code} RCA set to ${value}.` : `${d.defect_code} RCA cleared.`);
+      onUpdated?.();
+      window.dispatchEvent(new Event("defecttrack:changed"));
+    } catch (err) {
+      toast.error(err.message || "Failed to update RCA.");
+    } finally {
+      setSavingRcaId(null);
+    }
+  };
   const sp = { sort, order, onSort };
   const selectable = Array.isArray(selectedIds) && onToggle && onToggleAll;
   const allSelected = selectable && items.length > 0 && items.every((d) => selectedIds.includes(d.id));
@@ -60,6 +80,7 @@ export default function DefectTable({
           <SortHeader label="Severity" field="severity" {...sp} className="min-w-[110px] px-4" />
           <SortHeader label="Status" field="status" {...sp} className="min-w-[140px] px-4" />
           <Th className="min-w-[130px] px-4">Testing Phase</Th>
+          <Th className="min-w-[170px] px-4">RCA (Root Cause)</Th>
           <SortHeader label="Developer" field="developer" {...sp} className="min-w-[160px] px-5" />
           <SortHeader label="Tester" field="tester" {...sp} className="min-w-[200px] px-5" />
           <SortHeader label="Created" field="created_at" {...sp} className="min-w-[125px] px-4" />
@@ -129,6 +150,20 @@ export default function DefectTable({
               ) : (
                 <span className="text-muted">—</span>
               )}
+            </td>
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5 text-xs">
+              <select
+                aria-label={`RCA for ${d.defect_code}`}
+                className="w-full min-w-[150px] rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand-500 focus:outline-none"
+                value={d.rca || ""}
+                disabled={savingRcaId === d.id}
+                onChange={(e) => handleRcaChange(d, e.target.value)}
+              >
+                <option value="">Select RCA…</option>
+                {RCA_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
             </td>
             <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink/90">{d.developer_name || <span className="text-muted">Not set</span>}</td>
             <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink/90">{d.tester_name || <span className="text-muted">—</span>}</td>
