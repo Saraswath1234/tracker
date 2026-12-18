@@ -9,10 +9,15 @@ import { useAsync } from "../hooks/useAsync";
 import { testCaseService } from "../services/testCaseService";
 
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
+const RELEASE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const isTestingPhaseCol = (col) =>
   /^testing\s*phase$/i.test(String(col?.label || "").trim()) ||
   /^testing\s*phase$/i.test(String(col?.key || "").trim());
+
+const isReleaseCol = (col) =>
+  /^release(\s*month)?$/i.test(String(col?.label || "").trim()) ||
+  /^release(\s*month)?$/i.test(String(col?.key || "").trim());
 
 const displayColLabel = (col) => {
   const label = String(col?.label || "").trim();
@@ -47,9 +52,12 @@ export default function TestCaseEditPage() {
   }, [data]);
 
   const columns = useMemo(() => {
-    const cols = data?.columns || [];
+    let cols = data?.columns || [];
     if (!cols.some(isTestingPhaseCol)) {
-      return [...cols, { key: "Testing Phase", label: "Testing Phase", order: cols.length }];
+      cols = [...cols, { key: "Testing Phase", label: "Testing Phase", order: cols.length }];
+    }
+    if (!cols.some(isReleaseCol)) {
+      cols = [...cols, { key: "Release", label: "Release", order: cols.length }];
     }
     return cols;
   }, [data]);
@@ -117,6 +125,7 @@ export default function TestCaseEditPage() {
             const label = displayColLabel(col);
             const value = formData[col.key] ?? "";
             const isPhase = isTestingPhaseCol(col);
+            const isRel = isReleaseCol(col);
             const long = isLongField(col);
 
             return (
@@ -124,16 +133,16 @@ export default function TestCaseEditPage() {
                 <label htmlFor={`tc-field-${col.key}`} className="label">
                   {label}
                 </label>
-                {isPhase ? (
+                {isPhase || isRel ? (
                   <select
                     id={`tc-field-${col.key}`}
                     className="input"
                     value={value}
                     onChange={(e) => setFormData((prev) => ({ ...prev, [col.key]: e.target.value }))}
                   >
-                    <option value="">Select Testing Phase…</option>
-                    {TESTING_PHASES.map((ph) => (
-                      <option key={ph} value={ph}>{ph}</option>
+                    <option value="">{isPhase ? "Select Testing Phase…" : "Select Release…"}</option>
+                    {(isPhase ? TESTING_PHASES : RELEASE_MONTHS).map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
                     ))}
                   </select>
                 ) : long ? (

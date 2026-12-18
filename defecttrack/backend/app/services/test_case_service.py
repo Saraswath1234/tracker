@@ -117,6 +117,7 @@ def _create_defect_for_row(
         desc_parts.append(f"Comments: {comment_text}")
     description = "\n".join(desc_parts) if desc_parts else summary
 
+    release_val = _find_col_value(data, "release", "release month") or None
     defect_code = next_defect_code(db, project.id)
 
     devs = list(
@@ -137,6 +138,7 @@ def _create_defect_for_row(
         status_id=open_status.id,
         priority_id=priority.id,
         severity=severity,
+        release=release_val,
         testing_phase=testing_phase,
         created_by_id=user.id,
         assigned_developer_id=None,
@@ -729,6 +731,8 @@ def update_sheet_row(db: Session, row_id: int, data: dict[str, Any], user: User 
                 d.severity = sev_val.capitalize()
             phase_val = _find_col_value(data, "testing phase", "testing_phase", "phase")
             d.testing_phase = phase_val or None
+            release_val = _find_col_value(data, "release", "release month")
+            d.release = release_val or None
             d.updated_at = datetime.now(timezone.utc)
             if d.assigned_developer:
                 actor_name = user.full_name if user else "Tester"

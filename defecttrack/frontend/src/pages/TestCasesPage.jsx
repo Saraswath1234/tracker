@@ -58,9 +58,13 @@ function getEffectiveStatus(row) {
 }
 
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
+const RELEASE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const isTestingPhaseCol = (col) =>
   /^testing\s*phase$/i.test(String(col?.label || "").trim()) ||
   /^testing\s*phase$/i.test(String(col?.key || "").trim());
+const isReleaseCol = (col) =>
+  /^release(\s*month)?$/i.test(String(col?.label || "").trim()) ||
+  /^release(\s*month)?$/i.test(String(col?.key || "").trim());
 
 const displayColLabel = (col) => {
   const label = String(col?.label || "").trim();
@@ -83,6 +87,9 @@ const orderColumns = (columns = []) => {
   }
   if (!ordered.some(isTestingPhaseCol)) {
     ordered = [...ordered, { key: "Testing Phase", label: "Testing Phase", order: ordered.length }];
+  }
+  if (!ordered.some(isReleaseCol)) {
+    ordered = [...ordered, { key: "Release", label: "Release", order: ordered.length }];
   }
   return ordered;
 };
@@ -369,14 +376,14 @@ export default function TestCasesPage() {
   };
 
   // Execution handlers
-  const saveTestingPhase = async (row, colKey, phase) => {
-    const updatedData = { ...(row.data || {}), [colKey]: phase };
+  const saveInlineSelect = async (row, colKey, label, value) => {
+    const updatedData = { ...(row.data || {}), [colKey]: value };
     try {
       const updated = await testCaseService.updateRow(row.id, updatedData);
       setRows((prev) => prev.map((r) => (r.id === row.id ? updated : r)));
-      toast.success(phase ? `Testing Phase set to ${phase}.` : "Testing Phase cleared.");
+      toast.success(value ? `${label} set to ${value}.` : `${label} cleared.`);
     } catch (err) {
-      toast.error(err.message || "Failed to update Testing Phase");
+      toast.error(err.message || `Failed to update ${label}`);
     }
   };
 
@@ -921,7 +928,7 @@ export default function TestCasesPage() {
                           <td className="whitespace-nowrap px-4 py-3.5 text-muted">—</td>
                           {orderColumns(activeSheet.columns).map((col) => (
                             <td key={col.key} className={`px-4 py-3.5 ${colWidthClass(col)}`}>
-                              {isTestingPhaseCol(col) ? (
+                              {isTestingPhaseCol(col) || isReleaseCol(col) ? (
                                 <select
                                   value={newRowData[col.key] ?? ""}
                                   onChange={(e) =>
@@ -930,8 +937,8 @@ export default function TestCasesPage() {
                                   className="w-full min-w-[130px] rounded border border-brand-500 bg-white px-2.5 py-1.5 text-xs text-ink"
                                 >
                                   <option value="">Select…</option>
-                                  {TESTING_PHASES.map((ph) => (
-                                    <option key={ph} value={ph}>{ph}</option>
+                                  {(isTestingPhaseCol(col) ? TESTING_PHASES : RELEASE_MONTHS).map((opt) => (
+                                    <option key={opt} value={opt}>{opt}</option>
                                   ))}
                                 </select>
                               ) : (
@@ -1001,7 +1008,7 @@ export default function TestCasesPage() {
                               </td>
                               {orderColumns(activeSheet.columns).map((col) => (
                                 <td key={col.key} className={`px-4 py-3.5 text-ink ${colWidthClass(col)}`}>
-                                  {isTestingPhaseCol(col) ? (
+                                  {isTestingPhaseCol(col) || isReleaseCol(col) ? (
                                     <select
                                       value={isEditing ? (editData[col.key] ?? "") : (row.data?.[col.key] ?? "")}
                                       onChange={(e) => {
@@ -1009,15 +1016,15 @@ export default function TestCasesPage() {
                                         if (isEditing) {
                                           setEditData((prev) => ({ ...prev, [col.key]: val }));
                                         } else {
-                                          saveTestingPhase(row, col.key, val);
+                                          saveInlineSelect(row, col.key, isTestingPhaseCol(col) ? "Testing Phase" : "Release", val);
                                         }
                                       }}
-                                      aria-label="Testing Phase"
-                                      className="w-full min-w-[130px] rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand-500 focus:outline-none"
+                                      aria-label={isTestingPhaseCol(col) ? "Testing Phase" : "Release"}
+                                      className="w-full min-w-[120px] rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand-500 focus:outline-none"
                                     >
                                       <option value="">Select…</option>
-                                      {TESTING_PHASES.map((ph) => (
-                                        <option key={ph} value={ph}>{ph}</option>
+                                      {(isTestingPhaseCol(col) ? TESTING_PHASES : RELEASE_MONTHS).map((opt) => (
+                                        <option key={opt} value={opt}>{opt}</option>
                                       ))}
                                     </select>
                                   ) : isEditing ? (
