@@ -45,13 +45,14 @@ function getEffectiveStatus(row) {
   if (statusVal === "pass" || statusVal === "passed") return "Pass";
   if (statusVal === "fail" || statusVal === "failed") return "Fail";
   if (statusVal === "hold" || statusVal === "on hold") return "Hold";
-  if (statusVal === "not run") return "Not Run";
+  if (statusVal === "not run" || statusVal === "no run") return "No Run";
   if (statusVal === "executed") {
     if (actualVal === "pass" || actualVal === "passed") return "Pass";
     if (actualVal === "fail" || actualVal === "failed") return "Fail";
     if (actualVal === "hold" || actualVal === "on hold") return "Hold";
   }
-  return row.execution_status || "Not Run";
+  const st = row.execution_status || "No Run";
+  return st === "Not Run" ? "No Run" : st;
 }
 
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
@@ -436,7 +437,7 @@ export default function TestCasesPage() {
   const currentSheetPreview = preview?.sheets.find((s) => s.sheet_name === activePreviewSheet);
   const passCount = rows.filter((r) => getEffectiveStatus(r) === "Pass").length;
   const failCount = rows.filter((r) => getEffectiveStatus(r) === "Fail").length;
-  const notRunCount = rows.filter((r) => getEffectiveStatus(r) === "Not Run").length;
+  const notRunCount = rows.filter((r) => getEffectiveStatus(r) === "No Run").length;
 
   const currentProject = projects.find((p) => String(p.id) === String(urlProjectId));
 
@@ -844,14 +845,14 @@ export default function TestCasesPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setStatusFilter((s) => (s === "Not Run" ? "ALL" : "Not Run"))}
+                      onClick={() => setStatusFilter((s) => (s === "No Run" ? "ALL" : "No Run"))}
                       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 transition-all ${
-                        statusFilter === "Not Run"
+                        statusFilter === "No Run"
                           ? "border-slate-600 bg-slate-500/20 text-slate-800 ring-1 ring-slate-500/40"
                           : "border-slate-500/30 bg-slate-500/10 text-slate-700 hover:bg-slate-500/20 dark:text-slate-300"
                       }`}
                     >
-                      <Clock className="h-3.5 w-3.5" /> Not Run: {notRunCount}
+                      <Clock className="h-3.5 w-3.5" /> No Run: {notRunCount}
                     </button>
                   </div>
 
@@ -871,7 +872,7 @@ export default function TestCasesPage() {
                       <option value="ALL">All Statuses</option>
                       <option value="Pass">Pass</option>
                       <option value="Fail">Fail</option>
-                      <option value="Not Run">Not Run</option>
+                      <option value="No Run">No Run</option>
                       <option value="Hold">Hold</option>
                     </select>
                     <Button variant="secondary" onClick={startAddRow} disabled={addingRow}>
@@ -1156,7 +1157,7 @@ export default function TestCasesPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-ink">Status</label>
                 <div className="flex flex-wrap gap-2">
-                  {["Pass", "Fail", "Not Run", "Hold"].map((st) => (
+                  {["Pass", "Fail", "No Run", "Hold"].map((st) => (
                     <button
                       key={st}
                       type="button"
