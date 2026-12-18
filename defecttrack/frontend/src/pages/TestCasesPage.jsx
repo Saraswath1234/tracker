@@ -50,6 +50,9 @@ function getEffectiveStatus(row) {
   return row.execution_status || "Not Run";
 }
 
+const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
+const isTestingPhaseCol = (col) => /^testing\s*phase$/i.test(`${col?.label || ""} ${col?.key || ""}`.trim());
+
 const displayColLabel = (col) => {
   const label = String(col?.label || "").trim();
   if (/^module$/i.test(label)) return "Requirement";
@@ -62,11 +65,17 @@ const orderColumns = (columns = []) => {
   const isActual = (c) => /actual\s*result/i.test(`${c?.label || ""} ${c?.key || ""}`);
   const expIdx = columns.findIndex(isExpected);
   const actIdx = columns.findIndex(isActual);
-  if (expIdx === -1 || actIdx === -1 || actIdx === expIdx + 1) return columns;
-  const actCol = columns[actIdx];
-  const withoutAct = columns.filter((_, i) => i !== actIdx);
-  const newExpIdx = withoutAct.findIndex(isExpected);
-  return [...withoutAct.slice(0, newExpIdx + 1), actCol, ...withoutAct.slice(newExpIdx + 1)];
+  let ordered = columns;
+  if (expIdx !== -1 && actIdx !== -1 && actIdx !== expIdx + 1) {
+    const actCol = columns[actIdx];
+    const withoutAct = columns.filter((_, i) => i !== actIdx);
+    const newExpIdx = withoutAct.findIndex(isExpected);
+    ordered = [...withoutAct.slice(0, newExpIdx + 1), actCol, ...withoutAct.slice(newExpIdx + 1)];
+  }
+  if (!ordered.some(isTestingPhaseCol)) {
+    ordered = [...ordered, { key: "Testing Phase", label: "Testing Phase", order: ordered.length }];
+  }
+  return ordered;
 };
 
 const colWidthClass = (col) => {
@@ -77,8 +86,8 @@ const colWidthClass = (col) => {
   if (/module|feature|component|summary|title|data|input/.test(name)) {
     return "min-w-[170px] max-w-[260px]";
   }
-  if (/id$|status|priority|result|type/.test(name)) {
-    return "min-w-[115px] whitespace-nowrap";
+  if (/id$|status|priority|result|type|phase/.test(name)) {
+    return "min-w-[140px] whitespace-nowrap";
   }
   return "min-w-[150px] max-w-[260px]";
 };
@@ -350,6 +359,17 @@ export default function TestCasesPage() {
   };
 
   // Execution handlers
+  const saveTestingPhase = async (row, colKey, phase) => {
+    const updatedData = { ...(row.data || {}), [colKey]: phase };
+    try {
+      const updated = await testCaseService.updateRow(row.id, updatedData);
+      setRows((prev) => prev.map((r) => (r.id === row.id ? updated : r)));
+      toast.success(phase ? `Testing Phase set to ${phase}.` : "Testing Phase cleared.");
+    } catch (err) {
+      toast.error(err.message || "Failed to update Testing Phase");
+    }
+  };
+
   const openExecModal = (row) => {
     setExecRow(row);
     setExecStatus(row.execution_status || "Not Run");
@@ -884,14 +904,29 @@ export default function TestCasesPage() {
                           <td className="whitespace-nowrap px-4 py-3.5 text-muted">—</td>
                           {orderColumns(activeSheet.columns).map((col) => (
                             <td key={col.key} className={`px-4 py-3.5 ${colWidthClass(col)}`}>
-                              <textarea
-                                rows={3}
-                                value={newRowData[col.key] ?? ""}
-                                onChange={(e) =>
-                                  setNewRowData((prev) => ({ ...prev, [col.key]: e.target.value }))
-                                }
-                                className="w-full min-w-[200px] rounded border border-brand-500 bg-white px-2.5 py-1.5 text-xs text-ink"
-                              />
+                              {isTestingPhaseCol(col) ? (
+                                <select
+                                  value={newRowData[col.key] ?? ""}
+                                  onChange={(e) =>
+                                    setNewRowData((prev) => ({ ...prev, [col.key]: e.target.value }))
+                                  }
+                                  className="w-full min-w-[130px] rounded border border-brand-500 bg-white px-2.5 py-1.5 text-xs text-ink"
+                                >
+                                  <option value="">Select…</option>
+                                  {TESTING_PHASES.map((ph) => (
+                                    <option key={ph} value={ph}>{ph}</option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <textarea
+                                  rows={3}
+                                  value={newRowData[col.key] ?? ""}
+                                  onChange={(e) =>
+                                    setNewRowData((prev) => ({ ...prev, [col.key]: e.target.value }))
+                                  }
+                                  className="w-full min-w-[200px] rounded border border-brand-500 bg-white px-2.5 py-1.5 text-xs text-ink"
+                                />
+                              )}
                             </td>
                           ))}
                           <td className="whitespace-nowrap px-4 py-3.5 text-center">
@@ -948,7 +983,26 @@ export default function TestCasesPage() {
                               </td>
                               {orderColumns(activeSheet.columns).map((col) => (
                                 <td key={col.key} className={`px-4 py-3.5 text-ink ${colWidthClass(col)}`}>
-                                  {isEditing ? (
+                                  {isTestingPhaseCol(col) ? (
+                                    <select
+                                      value={isEditing ? (editData[col.key] ?? "") : (row.data?.[col.key] ?? "")}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (isEditing) {
+                                          setEditData((prev) => ({ ...prev, [col.key]: val }));
+                                        } else {
+                                          saveTestingPhase(row, col.key, val);
+                                        }
+                                      }}
+                                      aria-label="Testing Phase"
+                                      className="w-full min-w-[130px] rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand-500 focus:outline-none"
+                                    >
+                                      <option value="">Select…</option>
+                                      {TESTING_PHASES.map((ph) => (
+                                        <option key={ph} value={ph}>{ph}</option>
+                                      ))}
+                                    </select>
+                                  ) : isEditing ? (
                                     <textarea
                                       rows={3}
                                       value={editData[col.key] ?? ""}

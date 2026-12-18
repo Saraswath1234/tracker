@@ -16,7 +16,8 @@ import { downloadFile } from "../services/api";
 import { defectService } from "../services/dataService";
 import { qs } from "../utils/format";
 
-const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "source", "status_id", "tester"];
+const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "testing_phase", "source", "status_id", "tester"];
+const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
 const TEXT_FILTERS = ["search", "module", "tester"];
 
 function ImportDialog({ project, onClose, onDone }) {
@@ -129,7 +130,7 @@ export default function DefectsPage({ forcedSource = null }) {
   const activeFilters = FILTER_KEYS.filter((k) => k !== "project_id" && k !== "source" && f[k]).length;
   const activeStatusName = statuses.find((s) => String(s.id) === String(f.status_id))?.name;
   const activePriorityName = priorities.find((p) => String(p.id) === String(f.priority_id))?.name;
-  const countParts = [activeStatusName, activePriorityName, f.severity].filter(Boolean);
+  const countParts = [activeStatusName, activePriorityName, f.severity, f.testing_phase].filter(Boolean);
   const countLabel = countParts.length ? countParts.join(" · ") : (f.source === "CLIENT" ? "Client Total" : f.source === "QA" ? "QA Team Total" : "Total");
   const canCreate = hasPermission("defects.create");
   const canDelete = hasPermission("records.delete");
@@ -214,7 +215,7 @@ export default function DefectsPage({ forcedSource = null }) {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input className="input pl-9" placeholder="Search by defect ID or summary" value={texts.search} onChange={(e) => setTexts({ ...texts, search: e.target.value })} aria-label="Search defects" />
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
           <select aria-label="Project" className="input" value={f.project_id} onChange={(e) => { update({ project_id: e.target.value }); setProjectId(e.target.value); }}>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -231,6 +232,17 @@ export default function DefectsPage({ forcedSource = null }) {
             ))}
           </select>
           {select("status_id", "All status", statuses)}
+          <select
+            aria-label="All phases"
+            className="input"
+            value={f.testing_phase}
+            onChange={(e) => update({ testing_phase: e.target.value })}
+          >
+            <option value="">All phases</option>
+            {TESTING_PHASES.map((ph) => (
+              <option key={ph} value={ph}>{ph}</option>
+            ))}
+          </select>
           <input className="input" placeholder="Module" aria-label="Filter by module" value={texts.module} onChange={(e) => setTexts({ ...texts, module: e.target.value })} />
           <input className="input" placeholder="Tester" aria-label="Filter by tester" value={texts.tester} onChange={(e) => setTexts({ ...texts, tester: e.target.value })} />
         </div>

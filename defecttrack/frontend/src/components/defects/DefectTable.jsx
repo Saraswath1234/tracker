@@ -59,6 +59,7 @@ export default function DefectTable({
           <SortHeader label="Priority" field="priority" {...sp} className="min-w-[110px] px-4" />
           <SortHeader label="Severity" field="severity" {...sp} className="min-w-[110px] px-4" />
           <SortHeader label="Status" field="status" {...sp} className="min-w-[140px] px-4" />
+          <Th className="min-w-[130px] px-4">Testing Phase</Th>
           <SortHeader label="Developer" field="developer" {...sp} className="min-w-[160px] px-5" />
           <SortHeader label="Tester" field="tester" {...sp} className="min-w-[200px] px-5" />
           <SortHeader label="Created" field="created_at" {...sp} className="min-w-[125px] px-4" />
@@ -120,6 +121,15 @@ export default function DefectTable({
             <td className="whitespace-nowrap border-b border-line px-4 py-3.5"><PriorityBadge name={d.priority.name} /></td>
             <td className="whitespace-nowrap border-b border-line px-4 py-3.5">{d.severity ? <SeverityBadge name={d.severity} /> : <span className="text-muted">—</span>}</td>
             <td className="whitespace-nowrap border-b border-line px-4 py-3.5"><StatusBadge name={d.status.name} /></td>
+            <td className="whitespace-nowrap border-b border-line px-4 py-3.5 text-xs font-medium text-ink">
+              {d.testing_phase ? (
+                <span className="inline-flex items-center rounded-full border border-line bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink">
+                  {d.testing_phase}
+                </span>
+              ) : (
+                <span className="text-muted">—</span>
+              )}
+            </td>
             <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink/90">{d.developer_name || <span className="text-muted">Not set</span>}</td>
             <td className="whitespace-nowrap border-b border-line px-5 py-3.5 text-ink/90">{d.tester_name || <span className="text-muted">—</span>}</td>
             <td className="whitespace-nowrap border-b border-line px-4 py-3.5 text-muted">{fmtDate(d.created_at)}</td>

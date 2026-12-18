@@ -85,6 +85,7 @@ def _create_defect_for_row(
 
     # Module: match Excel 'Module' column if present
     module_name = _find_col_value(data, "module", "module name") or None
+    testing_phase = _find_col_value(data, "testing phase", "testing_phase", "phase") or None
 
     # Summary: use Comments column (or modal comments) first, fallback to Test Scenario / first non-empty cell
     comment_text = (comments or "").strip() or _find_col_value(data, "comments", "comment", "remarks")
@@ -135,6 +136,7 @@ def _create_defect_for_row(
         status_id=open_status.id,
         priority_id=priority.id,
         severity=severity,
+        testing_phase=testing_phase,
         created_by_id=user.id,
         assigned_developer_id=None,
         developer_name=None,
@@ -667,6 +669,8 @@ def update_sheet_row(db: Session, row_id: int, data: dict[str, Any], user: User 
             sev_val = _find_col_value(data, "severity")
             if sev_val:
                 d.severity = sev_val.capitalize()
+            phase_val = _find_col_value(data, "testing phase", "testing_phase", "phase")
+            d.testing_phase = phase_val or None
             d.updated_at = datetime.now(timezone.utc)
             if d.assigned_developer:
                 actor_name = user.full_name if user else "Tester"
