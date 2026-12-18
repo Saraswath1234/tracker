@@ -45,8 +45,11 @@ export default function DefectTable({
     return Array.from(groups.values()).flat();
   })();
 
-  // Merge consecutive rows that share the same non-empty Module into a common spanned cell.
+  // Merge consecutive rows that share the same non-empty Module only on default/Module view;
+  // when sorting by Defect ID (or other columns), keep every defect row separate.
+  const groupByModule = !sort || sort === "updated_at" || sort === "module";
   const moduleSpans = displayItems.map((d, idx) => {
+    if (!groupByModule) return 1;
     const mod = (d.module_name || "").trim().toLowerCase();
     if (!mod) return 1;
     if (idx > 0 && (displayItems[idx - 1].module_name || "").trim().toLowerCase() === mod) return 0;
