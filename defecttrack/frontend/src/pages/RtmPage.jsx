@@ -56,8 +56,11 @@ export default function RtmPage() {
 
   const [tab, setTab] = useState("summary");
   const [search, setSearch] = useState("");
+  const [reqSearch, setReqSearch] = useState("");
   const [reqFilter, setReqFilter] = useState("");
   const [readinessFilter, setReadinessFilter] = useState("");
+  const [execFilter, setExecFilter] = useState("");
+  const [reqReadinessFilter, setReqReadinessFilter] = useState("");
   const [exporting, setExporting] = useState(false);
   const [savingKey, setSavingKey] = useState(null);
 
@@ -69,11 +72,37 @@ export default function RtmPage() {
     return [...merged];
   }, [data?.releases]);
 
+  const matchesExec = (status) => {
+    if (!execFilter) return true;
+    const s = String(status || "Not Run");
+    if (execFilter === "executed") return s !== "Not Run";
+    if (execFilter === "not_run") return s === "Not Run";
+    if (execFilter === "pass") return s === "Pass";
+    if (execFilter === "fail") return s === "Fail";
+    return true;
+  };
+
+  const filteredRequirements = useMemo(() => {
+    const q = reqSearch.trim().toLowerCase();
+    return requirements.filter((req) => {
+      if (reqReadinessFilter && req.status !== reqReadinessFilter) return false;
+      const notRun = Math.max(0, (req.total_cases || 0) - (req.passed || 0) - (req.failed || 0));
+      const executed = (req.passed || 0) + (req.failed || 0);
+      if (execFilter === "executed" && executed === 0) return false;
+      if (execFilter === "not_run" && notRun === 0) return false;
+      if (execFilter === "pass" && (req.passed || 0) === 0) return false;
+      if (execFilter === "fail" && (req.failed || 0) === 0) return false;
+      if (!q) return true;
+      return `${req.req_id} ${req.requirement}`.toLowerCase().includes(q);
+    });
+  }, [requirements, reqSearch, reqReadinessFilter, execFilter]);
+
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
       if (reqFilter && r.requirement !== reqFilter) return false;
       if (readinessFilter && r.readiness !== readinessFilter) return false;
+      if (!matchesExec(r.execution_status)) return false;
       if (!q) return true;
       return [
         r.req_id,
@@ -88,7 +117,8 @@ export default function RtmPage() {
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
-  }, [rows, search, reqFilter, readinessFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, search, reqFilter, readinessFilter, execFilter]);
 
   const exportExcel = async () => {
     setExporting(true);
@@ -211,85 +241,146 @@ export default function RtmPage() {
 
           <Tabs
             tabs={[
-              { id: "summary", label: `Requirement Summary (${requirements.length})` },
-              { id: "matrix", label: `Traceability Matrix (${rows.length})` },
+              { id: "summary", label: `Requirement Summary (${filteredRequirements.length})` },
+              { id: "matrix", label: `Traceability Matrix (${filteredRows.length})` },
             ]}
             active={tab}
             onChange={setTab}
           />
 
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium text-muted">Execution Filter:</span>
+            {[
+              { id: "", label: `All (${summary.total_cases ?? rows.length})` },
+              { id: "executed", label: `Executed (${summary.executed_cases ?? 0})` },
+              { id: "not_run", label: `Not Run (${summary.not_run ?? 0})` },
+              { id: "pass", label: `Pass (${summary.passed ?? 0})` },
+              { id: "fail", label: `Fail (${summary.failed ?? 0})` },
+            ].map((opt) => (
+              <button
+                key={opt.id || "all"}
+                type="button"
+                onClick={() => setExecFilter(opt.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  execFilter === opt.id
+                    ? "border-brand-600 bg-brand-600 text-white"
+                    : "border-line bg-white text-ink hover:bg-canvas"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           {tab === "summary" ? (
-            <div className="card overflow-hidden">
-              <TableShell>
-                <thead className={theadClass}>
-                  <tr>
-                    <Th>Req ID</Th>
-                    <Th>Requirement</Th>
-                    <Th>Release</Th>
-                    <Th className="text-center">Test Cases</Th>
-                    <Th className="text-center">Passed</Th>
-                    <Th className="text-center">Failed</Th>
-                    <Th className="text-center">Open Defects</Th>
-                    <Th className="text-center">Deferred</Th>
-                    <Th className="min-w-[160px]">Coverage</Th>
-                    <Th className="text-center">Readiness</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {requirements.map((req) => (
-                    <tr
-                      key={req.requirement}
-                      onClick={() => openRequirement(req.requirement)}
-                      className={`${rowClass} cursor-pointer`}
-                      title="Click to inspect test cases & defects for this requirement"
-                    >
-                      <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-ink">{req.req_id}</td>
-                      <td className="px-4 py-3.5 font-medium text-brand-600 hover:underline">{req.requirement}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-xs" onClick={(e) => e.stopPropagation()}>
-                        <select
-                          className="input w-28 py-1 text-xs"
-                          value={(req.releases || []).length === 1 ? req.releases[0] : ""}
-                          disabled={savingKey === `req-${req.requirement}`}
-                          onChange={(e) => assignRelease({ requirement: req.requirement, release: e.target.value })}
-                          aria-label={`Release for ${req.requirement}`}
-                        >
-                          <option value="">{(req.releases || []).length > 1 ? req.releases.join(", ") : "Select…"}</option>
-                          {releaseOptions.map((rel) => (
-                            <option key={rel} value={rel}>{rel}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-4 py-3.5 text-center tabular-nums">{req.total_cases}</td>
-                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-success-600">{req.passed}</td>
-                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-danger-600">{req.failed}</td>
-                      <td className="px-4 py-3.5 text-center font-medium tabular-nums">
-                        {req.open_defects > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-danger-600">
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                            {req.open_defects}
-                          </span>
-                        ) : (
-                          <span className="text-muted">0</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-muted">
-                        {req.deferred_defects || 0}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-2">
-                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-canvas">
-                            <div className="h-full rounded-full bg-brand-600" style={{ width: `${req.coverage_pct}%` }} />
-                          </div>
-                          <span className="w-10 text-right text-xs font-medium tabular-nums text-muted">{req.coverage_pct}%</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        <ReadinessBadge status={req.status} />
-                      </td>
+            <div className="space-y-4">
+              <div className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                  <input
+                    className="input pl-9"
+                    placeholder="Search Req ID or requirement…"
+                    value={reqSearch}
+                    onChange={(e) => setReqSearch(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="input sm:w-44"
+                  value={reqReadinessFilter}
+                  onChange={(e) => setReqReadinessFilter(e.target.value)}
+                  aria-label="Filter requirements by readiness"
+                >
+                  <option value="">All readiness</option>
+                  <option value="Ready">Ready</option>
+                  <option value="Impacted">Impacted</option>
+                  <option value="In Progress">In Progress</option>
+                </select>
+              </div>
+              <div className="card overflow-hidden">
+                <TableShell>
+                  <thead className={theadClass}>
+                    <tr>
+                      <Th>Req ID</Th>
+                      <Th>Requirement</Th>
+                      <Th>Release</Th>
+                      <Th className="text-center">Test Cases</Th>
+                      <Th className="text-center">Passed</Th>
+                      <Th className="text-center">Failed</Th>
+                      <Th className="text-center">Not Run</Th>
+                      <Th className="text-center">Open Defects</Th>
+                      <Th className="text-center">Deferred</Th>
+                      <Th className="min-w-[160px]">Coverage</Th>
+                      <Th className="text-center">Readiness</Th>
                     </tr>
-                  ))}
-                </tbody>
-              </TableShell>
+                  </thead>
+                  <tbody>
+                    {filteredRequirements.length === 0 ? (
+                      <tr>
+                        <td colSpan={11} className="px-4 py-8 text-center text-sm text-muted">
+                          No requirements match the selected filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRequirements.map((req) => {
+                        const notRunCount = Math.max(0, (req.total_cases || 0) - (req.passed || 0) - (req.failed || 0));
+                        return (
+                          <tr
+                            key={req.requirement}
+                            onClick={() => openRequirement(req.requirement)}
+                            className={`${rowClass} cursor-pointer`}
+                            title="Click to inspect test cases & defects for this requirement"
+                          >
+                            <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-ink">{req.req_id}</td>
+                            <td className="px-4 py-3.5 font-medium text-brand-600 hover:underline">{req.requirement}</td>
+                            <td className="whitespace-nowrap px-4 py-3.5 text-xs" onClick={(e) => e.stopPropagation()}>
+                              <select
+                                className="input w-28 py-1 text-xs"
+                                value={(req.releases || []).length === 1 ? req.releases[0] : ""}
+                                disabled={savingKey === `req-${req.requirement}`}
+                                onChange={(e) => assignRelease({ requirement: req.requirement, release: e.target.value })}
+                                aria-label={`Release for ${req.requirement}`}
+                              >
+                                <option value="">{(req.releases || []).length > 1 ? req.releases.join(", ") : "Select…"}</option>
+                                {releaseOptions.map((rel) => (
+                                  <option key={rel} value={rel}>{rel}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-4 py-3.5 text-center tabular-nums">{req.total_cases}</td>
+                            <td className="px-4 py-3.5 text-center font-medium tabular-nums text-success-600">{req.passed}</td>
+                            <td className="px-4 py-3.5 text-center font-medium tabular-nums text-danger-600">{req.failed}</td>
+                            <td className="px-4 py-3.5 text-center font-medium tabular-nums text-muted">{notRunCount}</td>
+                            <td className="px-4 py-3.5 text-center font-medium tabular-nums">
+                              {req.open_defects > 0 ? (
+                                <span className="inline-flex items-center gap-1 text-danger-600">
+                                  <AlertTriangle className="h-3.5 w-3.5" />
+                                  {req.open_defects}
+                                </span>
+                              ) : (
+                                <span className="text-muted">0</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 text-center font-medium tabular-nums text-muted">
+                              {req.deferred_defects || 0}
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 flex-1 overflow-hidden rounded-full bg-canvas">
+                                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${req.coverage_pct}%` }} />
+                                </div>
+                                <span className="w-10 text-right text-xs font-medium tabular-nums text-muted">{req.coverage_pct}%</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5 text-center">
+                              <ReadinessBadge status={req.status} />
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </TableShell>
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
