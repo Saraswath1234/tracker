@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Briefcase, Bug, ClipboardCheck, FileText, FolderCheck, FolderKanban, GitCompareArrows, LayoutDashboard, Settings, ShieldAlert, Users,
+  Activity, BarChart3, Briefcase, Bug, ClipboardCheck, FolderCheck, FolderKanban, GitCompareArrows, LayoutDashboard, Settings, Users,
 } from "lucide-react";
 
 // `permission` must match the backend permission keys (app/utilities/permissions.py).
@@ -35,8 +35,7 @@ export const NAV_GROUPS = [
     label: "Defect Management",
     icon: Bug,
     items: [
-      { to: "/internal-defects", label: "Internal Defects", icon: ShieldAlert },
-      { to: "/client-defects", label: "Client Defects", icon: FileText },
+      { to: "/defects", label: "Defects", icon: Bug },
     ],
   },
   {

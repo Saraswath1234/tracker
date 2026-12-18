@@ -233,12 +233,12 @@ export default function DefectsPage({ forcedSource = null }) {
           </select>
           {select("status_id", "All status", statuses)}
           <select
-            aria-label="All phases"
+            aria-label="All Testing Phases"
             className="input"
             value={f.testing_phase}
             onChange={(e) => update({ testing_phase: e.target.value })}
           >
-            <option value="">All phases</option>
+            <option value="">All Testing Phases</option>
             {TESTING_PHASES.map((ph) => (
               <option key={ph} value={ph}>{ph}</option>
             ))}
