@@ -94,6 +94,7 @@ class RtmReleaseUpdate(BaseModel):
     project_id: Optional[int] = None
     requirement: Optional[str] = None
     row_id: Optional[int] = None
+    apply_all: bool = False
 
 
 @router.put("/rtm/release")
@@ -108,6 +109,7 @@ def update_rtm_release(
         project_id=body.project_id,
         requirement=body.requirement,
         row_id=body.row_id,
+        apply_all=body.apply_all,
     )
     return {"updated": updated}
 

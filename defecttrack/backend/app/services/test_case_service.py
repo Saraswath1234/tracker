@@ -1034,6 +1034,60 @@ def get_rtm(db: Session, project_id: Optional[int] = None, release: Optional[str
             "status": req_status,
         })
 
+    month_order = {m: i for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])}
+    rel_map: dict[str, dict[str, Any]] = {}
+    for mr in matrix_rows:
+        r_name = (mr.get("release") or "").strip() or "Unassigned"
+        if r_name not in rel_map:
+            rel_map[r_name] = {
+                "release": r_name,
+                "total_cases": 0,
+                "passed": 0,
+                "failed": 0,
+                "not_run": 0,
+                "_open_ids": set(),
+                "_closed_ids": set(),
+                "_deferred_ids": set(),
+            }
+        bucket = rel_map[r_name]
+        bucket["total_cases"] += 1
+        st = mr["execution_status"]
+        if st == "Pass":
+            bucket["passed"] += 1
+        elif st == "Fail":
+            bucket["failed"] += 1
+        else:
+            bucket["not_run"] += 1
+        ld = mr.get("linked_defect")
+        if ld:
+            if ld.get("is_closed"):
+                bucket["_closed_ids"].add(ld["id"])
+            elif (ld.get("status_code") or "").upper() == "DEFERRED" or "defer" in (ld.get("status_name") or "").lower():
+                bucket["_deferred_ids"].add(ld["id"])
+            else:
+                bucket["_open_ids"].add(ld["id"])
+
+    release_progress = []
+    for r_name, b in sorted(
+        rel_map.items(),
+        key=lambda kv: (1 if kv[0] == "Unassigned" else 0, month_order.get(kv[0], 99), kv[0]),
+    ):
+        tot = b["total_cases"]
+        exe = b["passed"] + b["failed"]
+        release_progress.append({
+            "release": r_name,
+            "total_cases": tot,
+            "executed_cases": exe,
+            "passed": b["passed"],
+            "failed": b["failed"],
+            "not_run": b["not_run"],
+            "open_defects": len(b["_open_ids"]),
+            "closed_defects": len(b["_closed_ids"]),
+            "deferred_defects": len(b["_deferred_ids"]),
+            "coverage_pct": round((exe / tot) * 100) if tot else 0,
+            "pass_pct": round((b["passed"] / tot) * 100) if tot else 0,
+        })
+
     total_cases = len(matrix_rows)
     executed_cases = passed_total + failed_total
     return {
@@ -1052,6 +1106,7 @@ def get_rtm(db: Session, project_id: Optional[int] = None, release: Optional[str
             "pass_pct": round((passed_total / total_cases) * 100) if total_cases else 0,
         },
         "releases": sorted(all_releases),
+        "release_progress": release_progress,
         "requirements": requirements,
         "rows": matrix_rows,
     }
@@ -1109,10 +1164,23 @@ def assign_rtm_release(
     project_id: Optional[int] = None,
     requirement: Optional[str] = None,
     row_id: Optional[int] = None,
+    apply_all: bool = False,
 ) -> int:
-    """Assign a Release (e.g. Jan, Feb) to a specific TestCaseRow or all rows of a Requirement (plus linked Defects)."""
+    """Assign a Release (e.g. Jan, Feb) to all rows, a Requirement's rows, or a specific TestCaseRow (plus linked Defects)."""
     clean_release = (release or "").strip()
-    if row_id is not None:
+    if apply_all:
+        sheet_stmt = select(TestCaseSheet).where(TestCaseSheet.is_active.is_(True))
+        if project_id is not None:
+            sheet_stmt = sheet_stmt.where(TestCaseSheet.project_id == project_id)
+        sheet_ids = list(db.scalars(sheet_stmt.with_only_columns(TestCaseSheet.id)).all())
+        if not sheet_ids:
+            return 0
+        targets = list(
+            db.scalars(
+                select(TestCaseRow).where(TestCaseRow.sheet_id.in_(sheet_ids), TestCaseRow.is_deleted.is_(False))
+            ).all()
+        )
+    elif row_id is not None:
         row = db.get(TestCaseRow, row_id)
         if not row:
             raise HTTPException(404, "Test case row not found.")

@@ -65,6 +65,7 @@ export default function RtmPage() {
   const [savingKey, setSavingKey] = useState(null);
 
   const summary = data?.summary || {};
+  const releaseProgress = data?.release_progress || [];
   const requirements = data?.requirements || [];
   const rows = data?.rows || [];
   const releaseOptions = useMemo(() => {
@@ -143,18 +144,23 @@ export default function RtmPage() {
     setTab("matrix");
   };
 
-  const assignRelease = async ({ requirement, rowId, release }) => {
-    const key = rowId ? `row-${rowId}` : `req-${requirement}`;
+  const assignRelease = async ({ requirement, rowId, release, applyAll = false }) => {
+    const key = applyAll ? "all" : rowId ? `row-${rowId}` : `req-${requirement}`;
     setSavingKey(key);
     try {
-      await testCaseService.setRtmRelease({
+      const res = await testCaseService.setRtmRelease({
         project_id: pid,
         requirement: requirement ?? null,
         row_id: rowId ?? null,
         release,
+        apply_all: applyAll,
       });
       await reload({ quiet: true });
-      toast.success(release ? `Release set to ${release}.` : "Release cleared.");
+      if (applyAll) {
+        toast.success(release ? `Release set to ${release} for all ${res.updated} test cases.` : `Release cleared for all ${res.updated} test cases.`);
+      } else {
+        toast.success(release ? `Release set to ${release}.` : "Release cleared.");
+      }
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -243,6 +249,7 @@ export default function RtmPage() {
             tabs={[
               { id: "summary", label: `Requirement Summary (${filteredRequirements.length})` },
               { id: "matrix", label: `Traceability Matrix (${filteredRows.length})` },
+              { id: "releases", label: `Release Progress (${releaseProgress.length})` },
             ]}
             active={tab}
             onChange={setTab}
@@ -336,9 +343,10 @@ export default function RtmPage() {
                               <select
                                 className="input w-28 py-1 text-xs"
                                 value={(req.releases || []).length === 1 ? req.releases[0] : ""}
-                                disabled={savingKey === `req-${req.requirement}`}
-                                onChange={(e) => assignRelease({ requirement: req.requirement, release: e.target.value })}
+                                disabled={savingKey === "all" || savingKey === `req-${req.requirement}`}
+                                onChange={(e) => assignRelease({ release: e.target.value, applyAll: true })}
                                 aria-label={`Release for ${req.requirement}`}
+                                title="Selecting a release assigns it to all rows"
                               >
                                 <option value="">{(req.releases || []).length > 1 ? req.releases.join(", ") : "Select…"}</option>
                                 {releaseOptions.map((rel) => (
@@ -381,6 +389,67 @@ export default function RtmPage() {
                   </tbody>
                 </TableShell>
               </div>
+            </div>
+          ) : tab === "releases" ? (
+            <div className="card overflow-hidden">
+              <TableShell>
+                <thead className={theadClass}>
+                  <tr>
+                    <Th>Release</Th>
+                    <Th className="text-center">Test Cases</Th>
+                    <Th className="text-center">Executed</Th>
+                    <Th className="text-center">Passed</Th>
+                    <Th className="text-center">Failed</Th>
+                    <Th className="text-center">Not Run</Th>
+                    <Th className="text-center">Open Defects</Th>
+                    <Th className="text-center">Closed Defects</Th>
+                    <Th className="text-center">Deferred</Th>
+                    <Th className="min-w-[160px]">Coverage</Th>
+                    <Th className="text-center">Pass Rate</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {releaseProgress.map((rp) => (
+                    <tr
+                      key={rp.release}
+                      onClick={() => {
+                        if (rp.release !== "Unassigned") setReleaseFilter(rp.release);
+                        setTab("summary");
+                      }}
+                      className={`${rowClass} cursor-pointer`}
+                      title="Click to view requirements and defects for this release"
+                    >
+                      <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-brand-600">{rp.release}</td>
+                      <td className="px-4 py-3.5 text-center tabular-nums">{rp.total_cases}</td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums">{rp.executed_cases}</td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-success-600">{rp.passed}</td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-danger-600">{rp.failed}</td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-muted">{rp.not_run}</td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums">
+                        {rp.open_defects > 0 ? (
+                          <span className="inline-flex items-center gap-1 text-danger-600">
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            {rp.open_defects}
+                          </span>
+                        ) : (
+                          <span className="text-muted">0</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-success-600">{rp.closed_defects}</td>
+                      <td className="px-4 py-3.5 text-center font-medium tabular-nums text-muted">{rp.deferred_defects}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-canvas">
+                            <div className="h-full rounded-full bg-brand-600" style={{ width: `${rp.coverage_pct}%` }} />
+                          </div>
+                          <span className="w-10 text-right text-xs font-medium tabular-nums text-muted">{rp.coverage_pct}%</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-center font-semibold tabular-nums text-success-600">{rp.pass_pct}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </TableShell>
             </div>
           ) : (
             <div className="space-y-4">

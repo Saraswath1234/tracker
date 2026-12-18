@@ -73,7 +73,7 @@ class FieldMappingUpdate(BaseModel):
 
 
 class ExecuteRowRequest(BaseModel):
-    execution_status: Literal["Not Run", "Pass", "Fail", "Need to clarify"]
+    execution_status: Literal["Not Run", "Pass", "Fail", "Hold", "Need to clarify"]
     actual_result: Optional[str] = None
     comments: Optional[str] = None
     project_id: Optional[int] = Field(default=None, description="Fallback project ID for defect creation if sheet has no project_id")
