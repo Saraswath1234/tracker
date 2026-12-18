@@ -87,13 +87,13 @@ export default function TopNav({ onMenu }) {
         </div>
       </div>
 
-      <nav className="hidden overflow-x-auto border-t border-navy-800 bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1.5" aria-label="Main navigation">
+      <nav className="hidden overflow-x-auto border-t border-navy-800 bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-0.5" aria-label="Main navigation">
         {visibleItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
-              `relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-3.5 text-[14.5px] font-medium transition-colors ${
+              `relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-3 text-[13.5px] font-medium transition-colors ${
                 isActive
                   ? "bg-navy-800/95 font-semibold text-white"
                   : "text-white/85 hover:bg-navy-800/60 hover:text-white"

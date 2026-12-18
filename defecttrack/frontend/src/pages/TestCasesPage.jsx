@@ -887,8 +887,8 @@ export default function TestCasesPage() {
 
                 {/* Editable Table */}
                 <div className="overflow-x-auto rounded-xl border border-line bg-white">
-                  <table className="w-max min-w-full border-collapse text-left text-sm [&_th]:border-r [&_th]:border-line [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-line [&_td:last-child]:border-r-0">
-                    <thead className="border-b border-line bg-canvas text-xs font-bold tracking-wide text-ink">
+                  <table className="w-max min-w-full border-collapse text-left text-sm [&_th]:border-b [&_th]:border-r [&_th]:border-line [&_th:last-child]:border-r-0 [&_td]:border-b [&_td]:border-r [&_td]:border-line [&_td:last-child]:border-r-0">
+                    <thead className="bg-canvas text-xs font-bold tracking-wide text-ink">
                       <tr>
                         <th className="whitespace-nowrap px-4 py-3.5 font-bold text-ink">
                           #
