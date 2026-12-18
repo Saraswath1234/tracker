@@ -470,7 +470,7 @@ def _save_files(
         name = (orig_name or f"attachment{ext}")[:255]
         a = DefectAttachment(
             defect_id=d.id, comment_id=comment_id, file_name=name, stored_path=str(path),
-            content_type=ctype, size_bytes=len(data), uploaded_by_id=user.id,
+            content_type=ctype, size_bytes=len(data), file_data=data, uploaded_by_id=user.id,
         )
         db.add(a)
         saved.append(a)

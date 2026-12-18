@@ -190,9 +190,16 @@ def upload(defect_id: int, files: list[UploadFile] = File(...), db: Session = De
 @router.get("/attachments/{attachment_id}")
 def download(attachment_id: int, download: bool = False, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     a = svc.get_attachment(db, user, attachment_id)
+    disposition = "attachment" if download else "inline"
+    if a.file_data is not None:
+        safe_name = (a.file_name or "attachment").replace('"', "_")
+        return Response(
+            content=a.file_data,
+            media_type=a.content_type,
+            headers={"Content-Disposition": f'{disposition}; filename="{safe_name}"'},
+        )
     if not Path(a.stored_path).exists():
         raise HTTPException(404, "The file is missing from storage.")
-    disposition = "attachment" if download else "inline"
     return FileResponse(a.stored_path, media_type=a.content_type, filename=a.file_name, content_disposition_type=disposition)
 
 

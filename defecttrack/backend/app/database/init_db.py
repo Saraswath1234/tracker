@@ -520,6 +520,7 @@ def init_db_core(demo: bool = False) -> None:
         db.execute(text("ALTER TABLE defects ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'QA'"))
         db.execute(text("ALTER TABLE defect_comments ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES defect_comments(id) ON DELETE SET NULL"))
         db.execute(text("ALTER TABLE defect_attachments ADD COLUMN IF NOT EXISTS comment_id INTEGER REFERENCES defect_comments(id) ON DELETE CASCADE"))
+        db.execute(text("ALTER TABLE defect_attachments ADD COLUMN IF NOT EXISTS file_data BYTEA"))
         seed_reference(db)
         seed_lead(db)
         run_migrations(db)
