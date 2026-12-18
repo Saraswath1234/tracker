@@ -20,13 +20,13 @@ function UserMenu() {
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2.5 rounded-md py-1 pl-1 pr-2 text-white hover:bg-navy-800" aria-expanded={open}>
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">{initials(user.full_name)}</span>
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2.5 rounded-md py-1 pl-1 pr-2 hover:bg-canvas" aria-expanded={open}>
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy-900 text-xs font-semibold text-white">{initials(user.full_name)}</span>
         <span className="hidden text-left leading-tight md:block">
-          <span className="block text-sm font-medium text-white">{user.full_name}</span>
-          <span className="block text-xs text-navy-200">{user.role.name}</span>
+          <span className="block text-sm font-medium">{user.full_name}</span>
+          <span className="block text-xs text-muted">{user.role.name}</span>
         </span>
-        <ChevronDown className="hidden h-4 w-4 text-navy-200 md:block" />
+        <ChevronDown className="hidden h-4 w-4 text-muted md:block" />
       </button>
       {open && (
         <div className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-lg border border-line bg-white py-1 text-ink shadow-lg">
@@ -55,7 +55,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggleTheme}
-      className="rounded-md p-2 text-navy-200 transition-colors hover:bg-navy-800 hover:text-white"
+      className="rounded-md p-2 text-muted transition-colors hover:bg-canvas hover:text-ink"
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       title={isDark ? "Switch to light mode" : "Switch to dark mode"}
     >
@@ -71,40 +71,40 @@ export default function TopNav({ onMenu }) {
   );
 
   return (
-    <header className="sticky top-0 z-30 bg-navy-900 text-white shadow-sm">
-      <div className="flex h-11 items-center gap-3 px-4 sm:px-6">
-        <button onClick={onMenu} className="rounded-md p-1.5 text-navy-200 hover:bg-navy-800 hover:text-white lg:hidden" aria-label="Open menu">
+    <header className="sticky top-0 z-30 border-b border-line bg-white shadow-sm">
+      <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
+        <button onClick={onMenu} className="rounded-md p-2 text-muted hover:bg-canvas lg:hidden" aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex items-center scale-90 origin-left">
-          <Logo light />
+        <div className="flex items-center">
+          <Logo light={false} />
         </div>
 
         <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />
-          <NotificationMenu dark />
+          <NotificationMenu />
           <UserMenu />
         </div>
       </div>
 
-      <nav className="hidden overflow-x-auto border-t border-navy-800 bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-0.5" aria-label="Main navigation">
+      <nav className="hidden overflow-x-auto bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1" aria-label="Main navigation">
         {visibleItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
-              `relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-3 text-[13.5px] font-medium transition-colors ${
+              `relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2.5 text-[13px] transition-colors ${
                 isActive
-                  ? "bg-navy-800/95 font-semibold text-white"
-                  : "text-white/85 hover:bg-navy-800/60 hover:text-white"
+                  ? "bg-navy-800/90 font-semibold text-white"
+                  : "text-navy-200 hover:bg-navy-800/50 hover:text-white"
               }`
             }
           >
             {({ isActive }) => (
               <>
-                <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-brand-400" : "text-white/80"}`} strokeWidth={1.85} />
+                <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-brand-400" : "opacity-80"}`} strokeWidth={1.75} />
                 <span>{label}</span>
-                {isActive && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-brand-500" aria-hidden />}
+                {isActive && <span className="absolute inset-x-0 bottom-0 h-[2.5px] bg-brand-500" aria-hidden />}
               </>
             )}
           </NavLink>
