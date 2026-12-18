@@ -45,11 +45,13 @@ function getEffectiveStatus(row) {
   if (statusVal === "pass" || statusVal === "passed") return "Pass";
   if (statusVal === "fail" || statusVal === "failed") return "Fail";
   if (statusVal === "hold" || statusVal === "on hold") return "Hold";
+  if (statusVal === "need to clarify") return "Need to clarify";
   if (statusVal === "not run" || statusVal === "no run") return "No Run";
   if (statusVal === "executed") {
     if (actualVal === "pass" || actualVal === "passed") return "Pass";
     if (actualVal === "fail" || actualVal === "failed") return "Fail";
     if (actualVal === "hold" || actualVal === "on hold") return "Hold";
+    if (actualVal === "need to clarify") return "Need to clarify";
   }
   const st = row.execution_status || "No Run";
   return st === "Not Run" ? "No Run" : st;
@@ -874,6 +876,7 @@ export default function TestCasesPage() {
                       <option value="Fail">Fail</option>
                       <option value="No Run">No Run</option>
                       <option value="Hold">Hold</option>
+                      <option value="Need to clarify">Need to clarify</option>
                     </select>
                     <Button variant="secondary" onClick={startAddRow} disabled={addingRow}>
                       <Plus className="mr-1 h-4 w-4" />
@@ -1157,7 +1160,7 @@ export default function TestCasesPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-ink">Status</label>
                 <div className="flex flex-wrap gap-2">
-                  {["Pass", "Fail", "No Run", "Hold"].map((st) => (
+                  {["Pass", "Fail", "No Run", "Hold", "Need to clarify"].map((st) => (
                     <button
                       key={st}
                       type="button"
