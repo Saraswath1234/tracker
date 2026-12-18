@@ -19,7 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Button from "../components/ui/Button";
-import Modal from "../components/ui/Modal";
+import Modal, { ConfirmDialog } from "../components/ui/Modal";
 import PageHeader from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/States";
 import { useAppData } from "../context/AppDataContext";
@@ -150,6 +150,7 @@ export default function TestCasesPage() {
   // Delete project test cases modal
   const [deleteProjectTarget, setDeleteProjectTarget] = useState(null);
   const [deletingProject, setDeletingProject] = useState(false);
+  const [deletingRow, setDeletingRow] = useState(null);
 
   // Imported sheets & active tab
   const [sheets, setSheets] = useState([]);
@@ -1066,6 +1067,14 @@ export default function TestCasesPage() {
                                     >
                                       <Pencil className="h-3 w-3" /> Edit
                                     </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeletingRow(row)}
+                                      className="inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                                      title="Delete Test Case"
+                                    >
+                                      <Trash2 className="h-3 w-3" /> Delete
+                                    </button>
                                   </div>
                                 )}
                               </td>
@@ -1196,6 +1205,23 @@ export default function TestCasesPage() {
             </Button>
           </div>
         </Modal>
+      )}
+      {deletingRow && (
+        <ConfirmDialog
+          title="Delete this test case?"
+          variant="danger"
+          confirmLabel="Move to Recycle Bin"
+          message="This test case will be moved to the Recycle Bin and kept for 30 days so you can restore it anytime."
+          onClose={() => setDeletingRow(null)}
+          onConfirm={async () => {
+            await testCaseService.deleteRow(deletingRow.id);
+            setRows((prev) => prev.filter((r) => r.id !== deletingRow.id));
+            setDeletingRow(null);
+            loadSheets(activeSheetId);
+            window.dispatchEvent(new Event("defecttrack:changed"));
+            toast.success("Test case moved to Recycle Bin.");
+          }}
+        />
       )}
     </div>
   );
