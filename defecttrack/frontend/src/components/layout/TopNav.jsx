@@ -20,13 +20,13 @@ function UserMenu() {
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2.5 rounded-md py-1 pl-1 pr-2 hover:bg-canvas" aria-expanded={open}>
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy-900 text-xs font-semibold text-white">{initials(user.full_name)}</span>
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2.5 rounded-md py-1 pl-1 pr-2 text-white hover:bg-navy-800" aria-expanded={open}>
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">{initials(user.full_name)}</span>
         <span className="hidden text-left leading-tight md:block">
-          <span className="block text-sm font-medium">{user.full_name}</span>
-          <span className="block text-xs text-muted">{user.role.name}</span>
+          <span className="block text-sm font-medium text-white">{user.full_name}</span>
+          <span className="block text-xs text-navy-200">{user.role.name}</span>
         </span>
-        <ChevronDown className="hidden h-4 w-4 text-muted md:block" />
+        <ChevronDown className="hidden h-4 w-4 text-navy-200 md:block" />
       </button>
       {open && (
         <div className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-lg border border-line bg-white py-1 text-ink shadow-lg">
@@ -55,7 +55,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggleTheme}
-      className="rounded-md p-2 text-muted transition-colors hover:bg-canvas hover:text-ink"
+      className="rounded-md p-2 text-navy-200 transition-colors hover:bg-navy-800 hover:text-white"
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       title={isDark ? "Switch to light mode" : "Switch to dark mode"}
     >
@@ -71,23 +71,23 @@ export default function TopNav({ onMenu }) {
   );
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-white shadow-sm">
+    <header className="sticky top-0 z-30 bg-navy-900 text-white shadow-sm">
       <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
-        <button onClick={onMenu} className="rounded-md p-2 text-muted hover:bg-canvas lg:hidden" aria-label="Open menu">
+        <button onClick={onMenu} className="rounded-md p-2 text-navy-200 hover:bg-navy-800 hover:text-white lg:hidden" aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
         <div className="flex items-center">
-          <Logo light={false} />
+          <Logo light />
         </div>
 
         <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />
-          <NotificationMenu />
+          <NotificationMenu dark />
           <UserMenu />
         </div>
       </div>
 
-      <nav className="hidden overflow-x-auto bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1" aria-label="Main navigation">
+      <nav className="hidden overflow-x-auto border-t border-navy-800 bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1" aria-label="Main navigation">
         {visibleItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
