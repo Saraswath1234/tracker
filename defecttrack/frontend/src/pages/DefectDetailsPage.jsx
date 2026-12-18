@@ -253,7 +253,7 @@ export default function DefectDetailsPage() {
           )}
           <div className="flex flex-wrap gap-2">
           {p.can_retest && <>
-            <Button variant="danger" icon={XCircle} onClick={() => setDialog({ kind: "retest", result: "FAIL" })}>Open</Button>
+            <Button variant="danger" icon={XCircle} onClick={() => setDialog({ kind: "retest", result: "FAIL" })}>Reopen</Button>
             <Button variant="secondary" icon={Check} className="border-brand-600/40 text-brand-700 hover:bg-brand-50" onClick={() => setDialog({ kind: "retest", result: "ACCEPT" })}>Accept</Button>
             <Button icon={CheckCircle2} className="bg-success-600 hover:bg-success-600/90" onClick={() => setDialog({ kind: "retest", result: "PASS" })}>Closed</Button>
           </>}
