@@ -16,7 +16,7 @@ import { downloadFile } from "../services/api";
 import { defectService } from "../services/dataService";
 import { qs } from "../utils/format";
 
-const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "testing_phase", "rca", "source", "status_id", "tester", "only_new"];
+const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "testing_phase", "rca", "source", "status_id", "tester"];
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
 const TEXT_FILTERS = ["search", "module", "tester"];
 
@@ -130,7 +130,7 @@ export default function DefectsPage({ forcedSource = null }) {
   const activeFilters = FILTER_KEYS.filter((k) => k !== "project_id" && k !== "source" && f[k]).length;
   const activeStatusName = statuses.find((s) => String(s.id) === String(f.status_id))?.name;
   const activePriorityName = priorities.find((p) => String(p.id) === String(f.priority_id))?.name;
-  const countParts = [activeStatusName, activePriorityName, f.severity, f.testing_phase, f.rca, f.only_new ? "New" : ""].filter(Boolean);
+  const countParts = [activeStatusName, activePriorityName, f.severity, f.testing_phase, f.rca].filter(Boolean);
   const countLabel = countParts.length ? countParts.join(" · ") : (f.source === "CLIENT" ? "Client Total" : f.source === "QA" ? "QA Team Total" : "Total");
   const canCreate = hasPermission("defects.create");
   const canDelete = hasPermission("records.delete");
@@ -220,19 +220,19 @@ export default function DefectsPage({ forcedSource = null }) {
             type="button"
             onClick={() =>
               update(
-                f.only_new
-                  ? { only_new: "" }
-                  : { only_new: "true", sort: "created_at", order: "desc" },
+                sort === "created_at" && order === "desc"
+                  ? { sort: "", order: "" }
+                  : { sort: "created_at", order: "desc" },
               )
             }
             className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold transition-colors ${
-              f.only_new
+              sort === "created_at" && order === "desc"
                 ? "border-brand-600 bg-brand-600 text-white"
                 : "border-line bg-white text-ink hover:bg-canvas"
             }`}
           >
-            <span className={`h-2 w-2 rounded-full ${f.only_new ? "bg-white" : "bg-brand-600"}`} />
-            New Defects Only
+            <span className={`h-2 w-2 rounded-full ${sort === "created_at" && order === "desc" ? "bg-white" : "bg-brand-600"}`} />
+            Newly Added (New → Old)
           </button>
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
