@@ -424,7 +424,7 @@ def transition(db: Session, user: User, defect_id: int, to_status_id: int, comme
 RETEST_OUTCOME = {
     "PASS": ("CLOSED", "Retest passed", "RETEST_PASSED"),
     "ACCEPT": ("ACCEPTED", "Developer explanation accepted", "RETEST_ACCEPTED"),
-    "FAIL": ("OPEN", "Reopened", "RETEST_FAILED"),
+    "FAIL": ("REOPENED", "Reopened", "RETEST_FAILED"),
 }
 
 

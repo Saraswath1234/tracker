@@ -469,12 +469,40 @@ def m018_renumber_defects_sequentially(db: Session) -> None:
         _resequence_project_defects(db, p.id)
 
 
+def m019_enable_reopened_status(db: Session) -> None:
+    """Enable Reopened status and its workflow transitions for tester reopens."""
+    codes = {s.code: s for s in db.scalars(select(Status))}
+    reopened = codes.get("REOPENED")
+    if reopened is None:
+        reopened = Status(code="REOPENED", name="Reopened", color="#B5527A", sort_order=2, is_closed=False, is_system=True, is_active=True)
+        db.add(reopened)
+        db.flush()
+        codes["REOPENED"] = reopened
+    else:
+        reopened.is_active = True
+        reopened.is_system = True
+        reopened.sort_order = 2
+    for frm, to, roles, needs_comment in [
+        ("READY_FOR_RETEST", "REOPENED", ["TESTER", *LEADS], True),
+        ("REOPENED", "READY_FOR_RETEST", ["DEVELOPER", *LEADS], True),
+        ("REOPENED", "DEFERRED", LEADS, True),
+    ]:
+        if frm in codes and to in codes:
+            _get_or_create(
+                db,
+                WorkflowTransition,
+                {"from_status_id": codes[frm].id, "to_status_id": codes[to].id},
+                {"allowed_roles": roles, "requires_comment": needs_comment},
+            )
+
+
 MIGRATIONS = [
     m001_columns, m002_admin, m003_team_testers, m004_accepted_status, m005_notification_events,
     m006_shared_developer, m007_direct_close_workflow, m008_iitm_testers, m009_developer_send_to_retest,
     m010_project_developers, m011_cleanup_team_and_add_akilesh, m012_clean_active_statuses,
     m013_prune_unassigned_notifications, m014_tester_three_buttons, m015_team_admin_only,
     m016_hidden_admin_access, m017_free_deleted_defect_codes, m018_renumber_defects_sequentially,
+    m019_enable_reopened_status,
 ]
 
 
