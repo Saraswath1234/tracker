@@ -1060,7 +1060,7 @@ export default function TestCasesPage() {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => navigate(`/test-cases/rows/${row.id}/edit?project_id=${selectedProjectId || ""}&sheet_id=${activeSheetId || ""}`)}
+                                      onClick={() => navigate(`/test-cases/rows/${row.id}/edit?project_id=${urlProjectId || ""}&sheet_id=${activeSheetId || ""}`)}
                                       className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
                                       title="Edit Test Case"
                                     >
