@@ -27,10 +27,12 @@ def list_filters(
     priority_id: int | None = None, severity: str | None = None, testing_phase: str | None = None,
     rca: str | None = None, source: str | None = None,
     status_id: str | None = None, developer: str | None = None,
-    tester: str | None = None, date_from: date | None = None, date_to: date | None = None, open_only: bool = False,
+    tester: str | None = None, date_from: date | None = None, date_to: date | None = None,
+    open_only: bool = False, only_new: bool = False,
 ) -> dict:
     return {"search": search, "project_id": project_id, "module": module, "priority_id": priority_id, "severity": severity,
-            "testing_phase": testing_phase, "rca": rca, "source": source, "status_id": status_id, "developer": developer, "tester": tester, "open_only": open_only,
+            "testing_phase": testing_phase, "rca": rca, "source": source, "status_id": status_id, "developer": developer, "tester": tester,
+            "open_only": open_only, "only_new": only_new,
             "date_from": date_from, "date_to": date_to + timedelta(days=1) if date_to else None}
 
 

@@ -658,6 +658,17 @@ def filtered_query(db: Session, user: User, f: dict) -> Select:
         stmt = stmt.where(Status.code == f["status_code"])
     if f.get("open_only"):
         stmt = stmt.where(Status.is_closed.is_(False))
+    if f.get("only_new"):
+        from app.models import Notification
+        stmt = stmt.where(
+            Defect.id.in_(
+                select(Notification.defect_id).where(
+                    Notification.user_id == user.id,
+                    Notification.is_read.is_(False),
+                    Notification.defect_id.is_not(None),
+                )
+            )
+        )
     if f.get("date_from"):
         stmt = stmt.where(Defect.created_at >= f["date_from"])
     if f.get("date_to"):

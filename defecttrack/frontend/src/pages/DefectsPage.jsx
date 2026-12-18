@@ -16,7 +16,7 @@ import { downloadFile } from "../services/api";
 import { defectService } from "../services/dataService";
 import { qs } from "../utils/format";
 
-const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "testing_phase", "rca", "source", "status_id", "tester"];
+const FILTER_KEYS = ["search", "project_id", "module", "priority_id", "severity", "testing_phase", "rca", "source", "status_id", "tester", "only_new"];
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
 const TEXT_FILTERS = ["search", "module", "tester"];
 
@@ -130,7 +130,7 @@ export default function DefectsPage({ forcedSource = null }) {
   const activeFilters = FILTER_KEYS.filter((k) => k !== "project_id" && k !== "source" && f[k]).length;
   const activeStatusName = statuses.find((s) => String(s.id) === String(f.status_id))?.name;
   const activePriorityName = priorities.find((p) => String(p.id) === String(f.priority_id))?.name;
-  const countParts = [activeStatusName, activePriorityName, f.severity, f.testing_phase, f.rca].filter(Boolean);
+  const countParts = [activeStatusName, activePriorityName, f.severity, f.testing_phase, f.rca, f.only_new ? "New" : ""].filter(Boolean);
   const countLabel = countParts.length ? countParts.join(" · ") : (f.source === "CLIENT" ? "Client Total" : f.source === "QA" ? "QA Team Total" : "Total");
   const canCreate = hasPermission("defects.create");
   const canDelete = hasPermission("records.delete");
@@ -211,9 +211,23 @@ export default function DefectsPage({ forcedSource = null }) {
       )}
 
       <div className="card mb-4 p-4">
-        <div className="relative mb-3">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input className="input pl-9" placeholder="Search by defect ID or summary" value={texts.search} onChange={(e) => setTexts({ ...texts, search: e.target.value })} aria-label="Search defects" />
+        <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input className="input pl-9" placeholder="Search by defect ID or summary" value={texts.search} onChange={(e) => setTexts({ ...texts, search: e.target.value })} aria-label="Search defects" />
+          </div>
+          <button
+            type="button"
+            onClick={() => update({ only_new: f.only_new ? "" : "true" })}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold transition-colors ${
+              f.only_new
+                ? "border-brand-600 bg-brand-600 text-white"
+                : "border-line bg-white text-ink hover:bg-canvas"
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${f.only_new ? "bg-white" : "bg-brand-600"}`} />
+            New Defects Only
+          </button>
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
           <select aria-label="Project" className="input" value={f.project_id} onChange={(e) => { update({ project_id: e.target.value }); setProjectId(e.target.value); }}>
