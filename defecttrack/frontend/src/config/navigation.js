@@ -56,19 +56,12 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    key: "recycle-bin",
-    label: "Recycle Bin",
-    icon: Trash2,
-    items: [
-      { to: "/recycle-bin", label: "Recycle Bin", icon: Trash2, roles: ["ADMIN", "TEST_LEAD", "TESTER"] },
-    ],
-  },
-  {
     key: "workspace",
     label: "Workspace",
     icon: Briefcase,
     items: [
       { to: "/settings", label: "Settings", icon: Settings, permission: "settings.manage" },
+      { to: "/recycle-bin", label: "Recycle Bin", icon: Trash2, roles: ["ADMIN", "TEST_LEAD", "TESTER"] },
     ],
   },
 ];
