@@ -218,7 +218,13 @@ export default function DefectsPage({ forcedSource = null }) {
           </div>
           <button
             type="button"
-            onClick={() => update({ only_new: f.only_new ? "" : "true" })}
+            onClick={() =>
+              update(
+                f.only_new
+                  ? { only_new: "" }
+                  : { only_new: "true", sort: "created_at", order: "desc" },
+              )
+            }
             className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold transition-colors ${
               f.only_new
                 ? "border-brand-600 bg-brand-600 text-white"
