@@ -47,10 +47,10 @@ export default function Sidebar({ open, onClose }) {
     <>
       {open && <div className="fixed inset-0 z-30 bg-navy-950/50 lg:hidden" onClick={onClose} aria-hidden />}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-navy-900 dark:border-r dark:border-line transition-transform lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-navy-900 dark:border-r dark:border-line transition-transform lg:hidden ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
-        aria-label="Main navigation"
+        aria-label="Mobile navigation"
       >
         <div className="flex h-16 items-center justify-between px-5">
           <Logo />

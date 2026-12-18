@@ -1,10 +1,13 @@
 import { ChevronDown, KeyRound, LogOut, Menu, Moon, Sun } from "lucide-react";
 import { useRef, useState } from "react";
+import { NavLink } from "react-router-dom";
+import { NAV_ITEMS } from "../../config/navigation";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import NotificationMenu from "./NotificationMenu";
+import { Logo } from "./Sidebar";
 
 const initials = (name = "") => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
 
@@ -62,17 +65,51 @@ export function ThemeToggle() {
 }
 
 export default function TopNav({ onMenu }) {
-  return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-white px-4 sm:px-6">
-      <button onClick={onMenu} className="rounded-md p-2 text-muted hover:bg-canvas lg:hidden" aria-label="Open menu">
-        <Menu className="h-5 w-5" />
-      </button>
+  const { user, hasPermission } = useAuth();
+  const visibleItems = NAV_ITEMS.filter(
+    (i) => hasPermission(i.permission) && (!i.roles || user?.is_admin || i.roles.includes(user?.role?.code)),
+  );
 
-      <div className="ml-auto flex items-center gap-1">
-        <ThemeToggle />
-        <NotificationMenu />
-        <UserMenu />
+  return (
+    <header className="sticky top-0 z-30 border-b border-line bg-white shadow-sm">
+      <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
+        <button onClick={onMenu} className="rounded-md p-2 text-muted hover:bg-canvas lg:hidden" aria-label="Open menu">
+          <Menu className="h-5 w-5" />
+        </button>
+        <div className="flex items-center">
+          <Logo light={false} />
+        </div>
+
+        <div className="ml-auto flex items-center gap-1">
+          <ThemeToggle />
+          <NotificationMenu />
+          <UserMenu />
+        </div>
       </div>
+
+      <nav className="hidden overflow-x-auto bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1" aria-label="Main navigation">
+        {visibleItems.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              `relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2.5 text-[13px] transition-colors ${
+                isActive
+                  ? "bg-navy-800/90 font-semibold text-white"
+                  : "text-navy-200 hover:bg-navy-800/50 hover:text-white"
+              }`
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-brand-400" : "opacity-80"}`} strokeWidth={1.75} />
+                <span>{label}</span>
+                {isActive && <span className="absolute inset-x-0 bottom-0 h-[2.5px] bg-brand-500" aria-hidden />}
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
     </header>
   );
 }
