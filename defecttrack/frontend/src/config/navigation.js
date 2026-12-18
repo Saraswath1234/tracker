@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Briefcase, Bug, ClipboardCheck, FolderCheck, FolderKanban, GitCompareArrows, LayoutDashboard, Settings, Users,
+  Activity, BarChart3, Briefcase, Bug, ClipboardCheck, FolderCheck, FolderKanban, GitCompareArrows, LayoutDashboard, Settings, Trash2, Users,
 } from "lucide-react";
 
 // `permission` must match the backend permission keys (app/utilities/permissions.py).
@@ -53,6 +53,14 @@ export const NAV_GROUPS = [
     icon: Users,
     items: [
       { to: "/team", label: "Team Members", icon: Users, permission: "team.view", roles: ["ADMIN"] },
+    ],
+  },
+  {
+    key: "recycle-bin",
+    label: "Recycle Bin",
+    icon: Trash2,
+    items: [
+      { to: "/recycle-bin", label: "Recycle Bin", icon: Trash2, roles: ["ADMIN", "TEST_LEAD", "TESTER"] },
     ],
   },
   {

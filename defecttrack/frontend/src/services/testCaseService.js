@@ -54,4 +54,9 @@ export const testCaseService = {
 
   deleteRow: (rowId) =>
     request(`/api/test-cases/rows/${rowId}`, { method: "DELETE" }),
+
+  listDeletedRows: () => request("/api/test-cases/deleted"),
+
+  restoreRow: (rowId) =>
+    request(`/api/test-cases/rows/${rowId}/restore`, { method: "POST" }),
 };

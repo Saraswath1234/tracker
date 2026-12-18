@@ -1,7 +1,7 @@
 """Defect business logic: creation with safe IDs, edits, workflow, retest, comments, attachments."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
@@ -347,7 +347,14 @@ def restore_defect(db: Session, user: User, defect_id: int) -> Defect:
 
 def deleted_defects(db: Session, user: User) -> list[Defect]:
     _require_delete(user)
-    return list(db.scalars(select(Defect).where(Defect.is_deleted).order_by(Defect.deleted_at.desc().nulls_last())).unique())
+    cutoff = now() - timedelta(days=30)
+    return list(
+        db.scalars(
+            select(Defect)
+            .where(Defect.is_deleted, or_(Defect.deleted_at >= cutoff, Defect.deleted_at.is_(None)))
+            .order_by(Defect.deleted_at.desc().nulls_last())
+        ).unique()
+    )
 
 
 # ---------------------------------------------------------------- workflow

@@ -12,6 +12,7 @@ import DefectsPage from "./pages/DefectsPage";
 import PendingRetestPage from "./pages/PendingRetestPage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
 import ProjectsPage from "./pages/ProjectsPage";
+import RecycleBinPage from "./pages/RecycleBinPage";
 import ReportsPage from "./pages/ReportsPage";
 import RtmPage from "./pages/RtmPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -72,6 +73,7 @@ export default function App() {
         <Route element={<RequirePermission permission="settings.manage" />}>
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
+        <Route path="/recycle-bin" element={<RecycleBinPage />} />
         <Route element={<RequirePermission permission="defects.retest" roles={["ADMIN", "TEST_LEAD", "TESTER"]} />}>
           <Route path="/test-cases" element={<TestCasesPage />} />
           <Route path="/test-cases/rows/:rowId/edit" element={<TestCaseEditPage />} />

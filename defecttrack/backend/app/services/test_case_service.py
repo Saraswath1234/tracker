@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Any, Optional
 
@@ -294,7 +294,9 @@ def import_selected_sheets(
 
                 existing_rows_by_idx = {
                     r.row_index: r
-                    for r in db.scalars(select(TestCaseRow).where(TestCaseRow.sheet_id == existing_latest.id)).all()
+                    for r in db.scalars(
+                        select(TestCaseRow).where(TestCaseRow.sheet_id == existing_latest.id, TestCaseRow.is_deleted.is_(False))
+                    ).all()
                 }
                 for idx, row_data in enumerate(rows, start=1):
                     inferred_status = _infer_execution_status(row_data)
@@ -357,7 +359,7 @@ def _sheet_to_summary(db: Session, sheet: TestCaseSheet, workbook_filename: Opti
     counts = dict(
         db.execute(
             select(TestCaseRow.execution_status, func.count(TestCaseRow.id))
-            .where(TestCaseRow.sheet_id == sheet.id)
+            .where(TestCaseRow.sheet_id == sheet.id, TestCaseRow.is_deleted.is_(False))
             .group_by(TestCaseRow.execution_status)
         ).all()
     )
@@ -405,7 +407,7 @@ def get_test_case_metrics(db: Session, project_id: Optional[int] = None) -> dict
     stmt = (
         select(TestCaseRow)
         .join(TestCaseSheet, TestCaseSheet.id == TestCaseRow.sheet_id)
-        .where(TestCaseSheet.is_active.is_(True))
+        .where(TestCaseSheet.is_active.is_(True), TestCaseRow.is_deleted.is_(False))
     )
     if project_id is not None:
         stmt = stmt.where(TestCaseSheet.project_id == project_id)
@@ -454,7 +456,7 @@ def get_sheet_detail(db: Session, sheet_id: int) -> dict[str, Any]:
 
     rows = db.scalars(
         select(TestCaseRow)
-        .where(TestCaseRow.sheet_id == sheet_id)
+        .where(TestCaseRow.sheet_id == sheet_id, TestCaseRow.is_deleted.is_(False))
         .order_by(TestCaseRow.row_index.asc())
     ).all()
 
@@ -511,7 +513,7 @@ def execute_test_case_row(
     fallback_project_id: Optional[int] = None,
 ) -> dict[str, Any]:
     row = db.get(TestCaseRow, row_id)
-    if not row:
+    if not row or row.is_deleted:
         raise HTTPException(404, "Test case row not found.")
 
     sheet = db.get(TestCaseSheet, row.sheet_id)
@@ -613,7 +615,7 @@ def _next_test_case_id(sheet: TestCaseSheet, rows: list[TestCaseRow]) -> tuple[s
 
 def get_row_detail(db: Session, row_id: int) -> dict[str, Any]:
     row = db.get(TestCaseRow, row_id)
-    if not row:
+    if not row or row.is_deleted:
         raise HTTPException(404, "Test case row not found.")
     sheet = db.get(TestCaseSheet, row.sheet_id)
     if not sheet:
@@ -647,7 +649,9 @@ def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str,
     sheet = db.get(TestCaseSheet, sheet_id)
     if not sheet:
         raise HTTPException(404, "Test case sheet not found.")
-    existing_rows = db.scalars(select(TestCaseRow).where(TestCaseRow.sheet_id == sheet_id)).all()
+    existing_rows = db.scalars(
+        select(TestCaseRow).where(TestCaseRow.sheet_id == sheet_id, TestCaseRow.is_deleted.is_(False))
+    ).all()
     max_idx = max((r.row_index for r in existing_rows), default=0)
     payload = dict(data)
     tc_key, next_tc_id = _next_test_case_id(sheet, existing_rows)
@@ -675,7 +679,7 @@ def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str,
 
 def update_sheet_row(db: Session, row_id: int, data: dict[str, Any], user: User | None = None) -> dict[str, Any]:
     row = db.get(TestCaseRow, row_id)
-    if not row:
+    if not row or row.is_deleted:
         raise HTTPException(404, "Test case row not found.")
     row.data_json = data
     linked_defect_code = None
@@ -729,24 +733,89 @@ def update_sheet_row(db: Session, row_id: int, data: dict[str, Any], user: User 
     }
 
 
-def delete_sheet_row(db: Session, row_id: int) -> None:
-    row = db.get(TestCaseRow, row_id)
-    if not row:
-        raise HTTPException(404, "Test case row not found.")
-    sheet_id = row.sheet_id
+def _renumber_active_rows(db: Session, sheet_id: int) -> None:
     sheet = db.get(TestCaseSheet, sheet_id)
-    db.delete(row)
-    db.flush()
     remaining = db.scalars(
         select(TestCaseRow)
-        .where(TestCaseRow.sheet_id == sheet_id)
+        .where(TestCaseRow.sheet_id == sheet_id, TestCaseRow.is_deleted.is_(False))
         .order_by(TestCaseRow.row_index.asc(), TestCaseRow.id.asc())
     ).all()
     for idx, r in enumerate(remaining, start=1):
         r.row_index = idx
     if sheet:
         sheet.row_count = len(remaining)
+
+
+def delete_sheet_row(db: Session, row_id: int, user: User | None = None) -> None:
+    row = db.get(TestCaseRow, row_id)
+    if not row or row.is_deleted:
+        raise HTTPException(404, "Test case row not found.")
+    row.is_deleted = True
+    row.deleted_at = datetime.now(timezone.utc)
+    row.deleted_by_id = user.id if user else None
+    db.flush()
+    _renumber_active_rows(db, row.sheet_id)
     db.commit()
+
+
+def list_deleted_rows(db: Session) -> list[dict[str, Any]]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    rows = list(
+        db.scalars(
+            select(TestCaseRow)
+            .where(TestCaseRow.is_deleted.is_(True), (TestCaseRow.deleted_at >= cutoff) | (TestCaseRow.deleted_at.is_(None)))
+            .order_by(TestCaseRow.deleted_at.desc().nulls_last(), TestCaseRow.id.desc())
+        ).all()
+    )
+    if not rows:
+        return []
+    sheet_ids = list({r.sheet_id for r in rows})
+    sheets = {s.id: s for s in db.scalars(select(TestCaseSheet).where(TestCaseSheet.id.in_(sheet_ids))).all()}
+    proj_ids = list({s.project_id for s in sheets.values() if s.project_id})
+    projects = {p.id: p for p in db.scalars(select(Project).where(Project.id.in_(proj_ids))).all()} if proj_ids else {}
+    user_ids = list({r.deleted_by_id for r in rows if r.deleted_by_id})
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+
+    out = []
+    for r in rows:
+        sheet = sheets.get(r.sheet_id)
+        proj = projects.get(sheet.project_id) if sheet and sheet.project_id else None
+        deleter = users.get(r.deleted_by_id) if r.deleted_by_id else None
+        data = r.data_json or {}
+        tc_id = _find_col_value(data, "test case id", "tc id", "id") or f"Row #{r.row_index}"
+        summary = (
+            _find_col_value(data, "test scenario", "scenario", "title", "summary")
+            or _find_col_value(data, "feature / components", "sub features", "module", "requirement")
+            or ""
+        )
+        out.append({
+            "id": r.id,
+            "sheet_id": r.sheet_id,
+            "sheet_name": sheet.sheet_name if sheet else "Sheet",
+            "project_id": sheet.project_id if sheet else None,
+            "project_name": proj.name if proj else "—",
+            "project_code": proj.code if proj else "",
+            "test_case_id": tc_id,
+            "summary": summary,
+            "execution_status": r.execution_status,
+            "deleted_at": r.deleted_at.isoformat() if r.deleted_at else None,
+            "deleted_by": {"id": deleter.id, "full_name": deleter.full_name} if deleter else None,
+        })
+    return out
+
+
+def restore_sheet_row(db: Session, row_id: int) -> dict[str, Any]:
+    row = db.get(TestCaseRow, row_id)
+    if not row or not row.is_deleted:
+        raise HTTPException(404, "Deleted test case not found.")
+    row.is_deleted = False
+    row.deleted_at = None
+    row.deleted_by_id = None
+    db.flush()
+    _renumber_active_rows(db, row.sheet_id)
+    db.commit()
+    db.refresh(row)
+    return get_row_detail(db, row.id)
 
 
 def get_rtm(db: Session, project_id: Optional[int] = None, release: Optional[str] = None) -> dict[str, Any]:
@@ -771,7 +840,7 @@ def get_rtm(db: Session, project_id: Optional[int] = None, release: Optional[str
     tc_rows = list(
         db.scalars(
             select(TestCaseRow)
-            .where(TestCaseRow.sheet_id.in_(list(sheet_map.keys())))
+            .where(TestCaseRow.sheet_id.in_(list(sheet_map.keys())), TestCaseRow.is_deleted.is_(False))
             .order_by(TestCaseRow.sheet_id.asc(), TestCaseRow.row_index.asc())
         ).all()
     )
@@ -1029,7 +1098,11 @@ def assign_rtm_release(
         sheets = {s.id: s for s in db.scalars(sheet_stmt).all()}
         if not sheets:
             return 0
-        rows = list(db.scalars(select(TestCaseRow).where(TestCaseRow.sheet_id.in_(list(sheets.keys())))).all())
+        rows = list(
+            db.scalars(
+                select(TestCaseRow).where(TestCaseRow.sheet_id.in_(list(sheets.keys())), TestCaseRow.is_deleted.is_(False))
+            ).all()
+        )
         want = requirement.strip().lower()
         targets = [
             r for r in rows

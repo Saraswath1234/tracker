@@ -38,7 +38,8 @@ class TestCaseSheet(TimestampMixin, Base):
 
     workbook: Mapped["TestCaseWorkbook"] = relationship(back_populates="sheets")
     rows: Mapped[list["TestCaseRow"]] = relationship(
-        back_populates="sheet", cascade="all, delete-orphan", order_by="TestCaseRow.row_index"
+        back_populates="sheet", cascade="all, delete-orphan", order_by="TestCaseRow.row_index",
+        primaryjoin="and_(TestCaseRow.sheet_id == TestCaseSheet.id, TestCaseRow.is_deleted.is_(False))",
     )
 
 
@@ -55,5 +56,8 @@ class TestCaseRow(TimestampMixin, Base):
     executed_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     linked_defect_id: Mapped[Optional[int]] = mapped_column(ForeignKey("defects.id", ondelete="SET NULL"), nullable=True, index=True)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
     sheet: Mapped["TestCaseSheet"] = relationship(back_populates="rows")

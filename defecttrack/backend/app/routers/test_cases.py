@@ -216,7 +216,24 @@ def update_row(
 def delete_row(
     row_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(_require_non_developer),
+):
+    test_case_service.delete_sheet_row(db, row_id, user=current_user)
+    return {"deleted": True}
+
+
+@router.get("/deleted")
+def list_deleted_rows(
+    db: Session = Depends(get_db),
     _: User = Depends(_require_non_developer),
 ):
-    test_case_service.delete_sheet_row(db, row_id)
-    return {"deleted": True}
+    return test_case_service.list_deleted_rows(db)
+
+
+@router.post("/rows/{row_id}/restore")
+def restore_row(
+    row_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_non_developer),
+):
+    return test_case_service.restore_sheet_row(db, row_id)
