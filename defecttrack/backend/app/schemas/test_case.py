@@ -50,6 +50,10 @@ class TestCaseRowOut(BaseModel):
     comments: Optional[str] = None
     executed_by: Optional[int] = None
     executed_at: Optional[datetime] = None
+    exec_count: int = 0
+    pass_count: int = 0
+    fail_count: int = 0
+    first_execution_status: Optional[str] = None
     linked_defect_id: Optional[int] = None
     linked_defect_code: Optional[str] = None
 

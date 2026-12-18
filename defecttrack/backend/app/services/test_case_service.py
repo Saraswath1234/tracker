@@ -418,18 +418,23 @@ def get_test_case_metrics(db: Session, project_id: Optional[int] = None) -> dict
     passed = 0
     failed = 0
     executed = 0
+    first_time_passed = 0
 
     for r in rows:
         data = r.data_json or {}
         status_val = _find_col_value(data, "status", "execution status").lower()
         actual_val = _find_col_value(data, "actual result", "actual_result", "result").lower()
 
+        is_pass = status_val in ("pass", "passed") or actual_val in ("pass", "passed") or r.execution_status == "Pass"
+        is_fail = status_val in ("fail", "failed") or actual_val in ("fail", "failed") or r.execution_status == "Fail"
         if status_val in ("pass", "passed", "fail", "failed", "executed") or r.execution_status in ("Pass", "Fail"):
             executed += 1
-            if status_val in ("pass", "passed") or actual_val in ("pass", "passed") or r.execution_status == "Pass":
+            if is_pass:
                 passed += 1
-            elif status_val in ("fail", "failed") or actual_val in ("fail", "failed") or r.execution_status == "Fail":
+            elif is_fail:
                 failed += 1
+            if r.first_execution_status == "Pass" or (r.first_execution_status is None and is_pass and not r.linked_defect_id):
+                first_time_passed += 1
 
     defect_stmt = select(func.count(Defect.id)).where(Defect.deleted_at.is_(None))
     if project_id is not None:
@@ -437,13 +442,14 @@ def get_test_case_metrics(db: Session, project_id: Optional[int] = None) -> dict
     total_defects = db.scalar(defect_stmt) or 0
 
     edr = round((total_defects / total_tc) * 100, 2) if total_tc > 0 else 0.0
-    ftpr = round(((executed - total_defects) / total_tc) * 100, 2) if total_tc > 0 else 0.0
+    ftpr = round((first_time_passed / executed) * 100, 2) if executed > 0 else 0.0
 
     return {
         "total_test_cases": total_tc,
         "executed_test_cases": executed,
         "passed_test_cases": passed,
         "failed_test_cases": failed,
+        "first_time_passed": first_time_passed,
         "total_defects": total_defects,
         "edr": edr,
         "ftpr": ftpr,
@@ -480,6 +486,10 @@ def get_sheet_detail(db: Session, sheet_id: int) -> dict[str, Any]:
             "comments": r.comments,
             "executed_by": r.executed_by,
             "executed_at": r.executed_at,
+            "exec_count": r.exec_count or 0,
+            "pass_count": r.pass_count or 0,
+            "fail_count": r.fail_count or 0,
+            "first_execution_status": r.first_execution_status,
             "linked_defect_id": r.linked_defect_id if r.linked_defect_id in defect_codes else None,
             "linked_defect_code": defect_codes.get(r.linked_defect_id) if r.linked_defect_id else None,
         }
@@ -523,6 +533,15 @@ def execute_test_case_row(
     row.comments = comments
     row.executed_by = user.id
     row.executed_at = datetime.now(timezone.utc)
+
+    if execution_status in ("Pass", "Fail"):
+        row.exec_count = (row.exec_count or 0) + 1
+        if execution_status == "Pass":
+            row.pass_count = (row.pass_count or 0) + 1
+        else:
+            row.fail_count = (row.fail_count or 0) + 1
+        if not row.first_execution_status:
+            row.first_execution_status = execution_status
 
     # Reflect Status (Pass/Fail/Not Run/Hold) in Status column and tester's text in Actual Result column
     data = dict(row.data_json or {})
@@ -576,6 +595,10 @@ def execute_test_case_row(
         "comments": row.comments,
         "executed_by": row.executed_by,
         "executed_at": row.executed_at,
+        "exec_count": row.exec_count or 0,
+        "pass_count": row.pass_count or 0,
+        "fail_count": row.fail_count or 0,
+        "first_execution_status": row.first_execution_status,
         "linked_defect_id": row.linked_defect_id,
         "linked_defect_code": linked_defect_code,
     }
@@ -667,6 +690,10 @@ def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str,
         "comments": row.comments,
         "executed_by": row.executed_by,
         "executed_at": row.executed_at,
+        "exec_count": row.exec_count or 0,
+        "pass_count": row.pass_count or 0,
+        "fail_count": row.fail_count or 0,
+        "first_execution_status": row.first_execution_status,
         "linked_defect_id": row.linked_defect_id,
         "linked_defect_code": None,
     }
@@ -723,6 +750,10 @@ def update_sheet_row(db: Session, row_id: int, data: dict[str, Any], user: User 
         "comments": row.comments,
         "executed_by": row.executed_by,
         "executed_at": row.executed_at,
+        "exec_count": row.exec_count or 0,
+        "pass_count": row.pass_count or 0,
+        "fail_count": row.fail_count or 0,
+        "first_execution_status": row.first_execution_status,
         "linked_defect_id": row.linked_defect_id,
         "linked_defect_code": linked_defect_code,
     }

@@ -901,6 +901,9 @@ export default function TestCasesPage() {
                           </th>
                         ))}
                         <th className="whitespace-nowrap px-4 py-3.5 text-center font-bold text-ink">
+                          Execution Count
+                        </th>
+                        <th className="whitespace-nowrap px-4 py-3.5 text-center font-bold text-ink">
                           Actions
                         </th>
                       </tr>
@@ -939,6 +942,7 @@ export default function TestCasesPage() {
                               )}
                             </td>
                           ))}
+                          <td className="whitespace-nowrap px-4 py-3.5 text-center text-xs text-muted">—</td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-center">
                             <div className="inline-flex items-center gap-1">
                               <button
@@ -964,7 +968,7 @@ export default function TestCasesPage() {
                       {filteredRows.length === 0 && !addingRow ? (
                         <tr>
                           <td
-                            colSpan={activeSheet.columns.length + 3}
+                            colSpan={activeSheet.columns.length + 4}
                             className="px-4 py-8 text-center text-sm text-muted"
                           >
                             No matching test cases found.
@@ -1034,6 +1038,35 @@ export default function TestCasesPage() {
                                   )}
                                 </td>
                               ))}
+                              <td className="whitespace-nowrap px-4 py-3.5 text-center">
+                                {(row.exec_count ?? 0) > 0 ? (
+                                  <div className="inline-flex flex-wrap items-center justify-center gap-1 text-[11px] font-medium">
+                                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700" title="Total executions">
+                                      Exec: {row.exec_count}
+                                    </span>
+                                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700" title="Times passed">
+                                      Pass: {row.pass_count ?? 0}
+                                    </span>
+                                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700" title="Times failed">
+                                      Fail: {row.fail_count ?? 0}
+                                    </span>
+                                    {row.first_execution_status && (
+                                      <span
+                                        className={`rounded px-1.5 py-0.5 ${
+                                          row.first_execution_status === "Pass"
+                                            ? "bg-teal-50 text-teal-700"
+                                            : "bg-amber-50 text-amber-700"
+                                        }`}
+                                        title="First-time execution result (used for FTPR)"
+                                      >
+                                        1st: {row.first_execution_status}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted">—</span>
+                                )}
+                              </td>
                               <td className="whitespace-nowrap px-4 py-3.5 text-center">
                                 {isEditing ? (
                                   <div className="inline-flex items-center gap-1">

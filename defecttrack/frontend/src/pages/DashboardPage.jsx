@@ -158,7 +158,13 @@ export default function DashboardPage() {
           <KpiCard to={tcLink ? tcLink(pid) : null} label="Passed Test Cases" count={tcMetrics?.passed_test_cases ?? 0} color="#16A34A" />
           <KpiCard to={tcLink ? tcLink(pid) : null} label="Failed Test Cases" count={tcMetrics?.failed_test_cases ?? 0} color="#DC2626" />
           <KpiCard to={tcLink ? tcLink(pid) : null} label="EDR" count={tcMetrics?.edr ?? 0} suffix="%" color="#EA580C" />
-          <KpiCard to={tcLink ? tcLink(pid) : null} label="FTPR" count={tcMetrics?.ftpr ?? 0} suffix="%" color="#0D9488" />
+          <KpiCard
+            to={tcLink ? tcLink(pid) : null}
+            label="FTPR (First Time Pass)"
+            count={tcMetrics?.ftpr ?? 0}
+            suffix="%"
+            color="#0D9488"
+          />
         </div>
       </section>
 
