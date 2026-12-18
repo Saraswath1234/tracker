@@ -29,8 +29,7 @@ def _find_col_value(data: dict[str, Any], *candidates: str) -> str:
 
 def _infer_execution_status(data: dict[str, Any]) -> str:
     """
-    Infer Pass / Fail / Not Run from any status or actual-result column.
-    Supports both direct Status='Pass'/'Fail' sheets and Status='Executed' + Actual Result='Pass'/'Fail' sheets.
+    Infer Pass / Fail / Hold / Not Run from Status or legacy Actual Result columns.
     """
     for field in ("status", "execution status", "test status", "actual result", "actual_result", "actual", "result"):
         val = _find_col_value(data, field).lower()
@@ -38,6 +37,8 @@ def _infer_execution_status(data: dict[str, Any]) -> str:
             return "Pass"
         if val in ("fail", "failed"):
             return "Fail"
+        if val in ("hold", "on hold"):
+            return "Hold"
     return "Not Run"
 
 
@@ -423,11 +424,11 @@ def get_test_case_metrics(db: Session, project_id: Optional[int] = None) -> dict
         status_val = _find_col_value(data, "status", "execution status").lower()
         actual_val = _find_col_value(data, "actual result", "actual_result", "result").lower()
 
-        if status_val == "executed" or r.execution_status in ("Pass", "Fail"):
+        if status_val in ("pass", "passed", "fail", "failed", "executed") or r.execution_status in ("Pass", "Fail"):
             executed += 1
-            if actual_val in ("pass", "passed") or r.execution_status == "Pass":
+            if status_val in ("pass", "passed") or actual_val in ("pass", "passed") or r.execution_status == "Pass":
                 passed += 1
-            elif actual_val in ("fail", "failed") or r.execution_status == "Fail":
+            elif status_val in ("fail", "failed") or actual_val in ("fail", "failed") or r.execution_status == "Fail":
                 failed += 1
 
     defect_stmt = select(func.count(Defect.id)).where(Defect.deleted_at.is_(None))
@@ -523,22 +524,16 @@ def execute_test_case_row(
     row.executed_by = user.id
     row.executed_at = datetime.now(timezone.utc)
 
-    # Reflect execution directly in the sheet's Status and Actual Result columns
+    # Reflect Status (Pass/Fail/Not Run/Hold) in Status column and tester's text in Actual Result column
     data = dict(row.data_json or {})
     status_key = next((k for k in data if k.strip().lower() in ("status", "execution status")), None)
     actual_key = next((k for k in data if k.strip().lower() in ("actual result", "actual_result", "result")), None)
     comments_key = next((k for k in data if k.strip().lower() in ("comments", "comment", "remarks")), None)
 
-    if execution_status in ("Pass", "Fail"):
-        if status_key:
-            data[status_key] = "Executed"
-        if actual_key:
-            data[actual_key] = execution_status
-    else:  # Not Run or Need to clarify
-        if status_key:
-            data[status_key] = "Not Executed"
-        if actual_key:
-            data[actual_key] = execution_status
+    if status_key:
+        data[status_key] = execution_status
+    if actual_key:
+        data[actual_key] = actual_result or ""
 
     if comments and comments_key:
         data[comments_key] = comments

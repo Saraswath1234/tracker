@@ -42,10 +42,14 @@ function getEffectiveStatus(row) {
     if (key === "status" || key === "execution status") statusVal = String(v ?? "").trim().toLowerCase();
     if (key === "actual result" || key === "actual_result" || key === "result") actualVal = String(v ?? "").trim().toLowerCase();
   }
+  if (statusVal === "pass" || statusVal === "passed") return "Pass";
+  if (statusVal === "fail" || statusVal === "failed") return "Fail";
+  if (statusVal === "hold" || statusVal === "on hold") return "Hold";
+  if (statusVal === "not run") return "Not Run";
   if (statusVal === "executed") {
     if (actualVal === "pass" || actualVal === "passed") return "Pass";
     if (actualVal === "fail" || actualVal === "failed") return "Fail";
-    if (actualVal === "need to clarify") return "Need to clarify";
+    if (actualVal === "hold" || actualVal === "on hold") return "Hold";
   }
   return row.execution_status || "Not Run";
 }
@@ -375,8 +379,11 @@ export default function TestCasesPage() {
 
   const openExecModal = (row) => {
     setExecRow(row);
-    setExecStatus(row.execution_status || "Not Run");
-    setActualResult(row.actual_result || "");
+    setExecStatus(getEffectiveStatus(row));
+    const data = row.data || {};
+    const actualKey = Object.keys(data).find((k) => ["actual result", "actual_result", "result"].includes(k.trim().toLowerCase()));
+    const cellActual = actualKey ? String(data[actualKey] ?? "").trim() : "";
+    setActualResult(row.actual_result || cellActual || "");
     setComments(row.comments || "");
     setFallbackProjectId(
       activeSheet?.project_id
@@ -862,10 +869,10 @@ export default function TestCasesPage() {
                       className="rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink"
                     >
                       <option value="ALL">All Statuses</option>
-                      <option value="Not Run">Not Run</option>
                       <option value="Pass">Pass</option>
                       <option value="Fail">Fail</option>
-                      <option value="Need to clarify">Need to clarify</option>
+                      <option value="Not Run">Not Run</option>
+                      <option value="Hold">Hold</option>
                     </select>
                     <Button variant="secondary" onClick={startAddRow} disabled={addingRow}>
                       <Plus className="mr-1 h-4 w-4" />
@@ -1114,9 +1121,9 @@ export default function TestCasesPage() {
 
             <div className="space-y-3 border-t border-line pt-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-ink">Actual Result</label>
+                <label className="mb-1 block text-xs font-medium text-ink">Status</label>
                 <div className="flex flex-wrap gap-2">
-                  {["Not Run", "Pass", "Fail", "Need to clarify"].map((st) => (
+                  {["Pass", "Fail", "Not Run", "Hold"].map((st) => (
                     <button
                       key={st}
                       type="button"
@@ -1147,6 +1154,20 @@ export default function TestCasesPage() {
                     </Link>
                   </p>
                 )}
+              </div>
+
+              <div>
+                <label htmlFor="exec-actual-result" className="mb-1 block text-xs font-medium text-ink">
+                  Actual Result
+                </label>
+                <textarea
+                  id="exec-actual-result"
+                  rows={3}
+                  value={actualResult}
+                  onChange={(e) => setActualResult(e.target.value)}
+                  placeholder="Enter what you actually observed while testing..."
+                  className="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-brand-500 focus:outline-none"
+                />
               </div>
 
               {execStatus === "Fail" && !execRow.linked_defect_id && !activeSheet.project_id && (
