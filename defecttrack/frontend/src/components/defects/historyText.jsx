@@ -8,7 +8,7 @@ export const ACTIONS = {
   STATUS_CHANGED: { label: "Status changed", icon: ArrowRightLeft, badge: "bg-brand-50 text-brand-700" },
   RETEST_PASSED: { label: "Closed", icon: CheckCircle2, badge: "bg-success-50 text-success-600" },
   RETEST_ACCEPTED: { label: "Accepted", icon: Check, badge: "bg-brand-50 text-brand-700" },
-  RETEST_FAILED: { label: "Moved to Open", icon: XCircle, badge: "bg-danger-50 text-danger-600" },
+  RETEST_FAILED: { label: "Reopened", icon: XCircle, badge: "bg-danger-50 text-danger-600" },
   COMMENTED: { label: "Comment", icon: MessageSquare, badge: "bg-canvas text-ink" },
   ATTACHMENT_ADDED: { label: "Screenshot added", icon: ImagePlus, badge: "bg-canvas text-ink" },
   ATTACHMENT_REMOVED: { label: "Screenshot removed", icon: ImageMinus, badge: "bg-canvas text-muted" },
@@ -54,7 +54,7 @@ export function describe(h) {
 }
 
 export const RETEST_META = {
-  FAIL: { button: "Open", title: "Move back to Open", variant: "danger", confirm: "Move to Open", message: "The defect will move back to Open and the developer will be notified.", commentLabel: "What still fails?", toast: "moved back to Open" },
+  FAIL: { button: "Reopen", title: "Reopen defect", variant: "danger", confirm: "Reopen", message: "The defect will be reopened and the developer will be notified with your comments and evidence.", commentLabel: "What still fails?", toast: "reopened" },
   ACCEPT: { button: "Accept", title: "Accept developer response", variant: "primary", confirm: "Move to Accepted", message: "The developer's explanation is accepted and the defect moves to Accepted.", commentLabel: "Acceptance comments", toast: "moved to Accepted" },
   PASS: { button: "Closed", title: "Close defect", variant: "primary", confirm: "Close defect", message: "The fix is verified and the defect will be closed.", commentLabel: "Verification comments", toast: "closed" },
 };

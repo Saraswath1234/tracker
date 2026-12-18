@@ -152,6 +152,24 @@ def retest(defect_id: int, body: RetestIn, db: Session = Depends(get_db), user: 
     return svc.detail(db, user, svc.retest(db, user, defect_id, body.result, body.comments))
 
 
+@router.post("/defects/{defect_id}/retest/upload", response_model=DefectDetail)
+def retest_with_files(
+    defect_id: int,
+    result: str = Form(...),
+    comments: str = Form(...),
+    files: list[UploadFile] = File(default=[]),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission(DEFECTS_RETEST)),
+):
+    if result not in ("PASS", "ACCEPT", "FAIL"):
+        raise HTTPException(422, "Invalid retest result.")
+    if not comments.strip():
+        raise HTTPException(422, "Comments are required.")
+    if len(files) > 10:
+        raise HTTPException(422, "Attach up to 10 evidence files at a time.")
+    return svc.detail(db, user, svc.retest(db, user, defect_id, result, comments.strip(), files=files))
+
+
 @router.post("/defects/{defect_id}/comments", response_model=CommentOut, status_code=201)
 def comment(defect_id: int, body: CommentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return svc.add_comment(db, user, defect_id, body.body, parent_id=body.parent_id, mention_ids=body.mention_ids)

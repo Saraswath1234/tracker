@@ -585,10 +585,13 @@ export default function DefectDetailsPage() {
         return (
           <ConfirmDialog title={`${meta.title} · ${d.defect_code}`}
             variant={meta.variant} confirmLabel={meta.confirm}
-            message={meta.message} commentLabel={meta.commentLabel} commentRequired
+            message={meta.message} commentLabel={meta.commentLabel} commentRequired allowFiles
             onClose={() => setDialog(null)}
-            onConfirm={async (c) => {
-              setData(await defectService.retest(d.id, dialog.result, c));
+            onConfirm={async (c, files) => {
+              const updated = files?.length
+                ? await defectService.retestWithFiles(d.id, dialog.result, c, files)
+                : await defectService.retest(d.id, dialog.result, c);
+              setData(updated);
               toast.success(`${d.defect_code} ${meta.toast}.`);
               navigate(`/projects/${d.project.id}`);
             }} />

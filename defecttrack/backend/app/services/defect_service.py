@@ -424,11 +424,14 @@ def transition(db: Session, user: User, defect_id: int, to_status_id: int, comme
 RETEST_OUTCOME = {
     "PASS": ("CLOSED", "Retest passed", "RETEST_PASSED"),
     "ACCEPT": ("ACCEPTED", "Developer explanation accepted", "RETEST_ACCEPTED"),
-    "FAIL": ("OPEN", "Retest failed", "RETEST_FAILED"),
+    "FAIL": ("OPEN", "Reopened", "RETEST_FAILED"),
 }
 
 
-def retest(db: Session, user: User, defect_id: int, result: str, comments: str) -> Defect:
+def retest(
+    db: Session, user: User, defect_id: int, result: str, comments: str,
+    files: list[UploadFile] | None = None,
+) -> Defect:
     if not user.has_permission(P.DEFECTS_RETEST):
         raise HTTPException(403, "Your role can't retest defects.")
     d = get_defect(db, user, defect_id)
@@ -436,9 +439,21 @@ def retest(db: Session, user: User, defect_id: int, result: str, comments: str) 
         raise HTTPException(409, f"{d.defect_code} isn't waiting for retest (it's {d.status.name}). Refresh the list.")
     status_code, label, action = RETEST_OUTCOME[result]
     target = status_by_code(db, status_code)
-    db.add(RetestRecord(defect_id=d.id, tester_id=user.id, result=result, comments=comments))
-    _apply_transition(db, user, d, target.id, f"{label}: {comments}", action=action)
-    db.commit()
+    written: list[Path] = []
+    try:
+        db.add(RetestRecord(defect_id=d.id, tester_id=user.id, result=result, comments=comments))
+        if files:
+            c = DefectComment(defect_id=d.id, author_id=user.id, body=f"[{label}] {comments}")
+            db.add(c)
+            db.flush()
+            _, written = _save_files(db, user, d, files, comment_id=c.id, allow_any_file=True)
+        _apply_transition(db, user, d, target.id, f"{label}: {comments}", action=action)
+        db.commit()
+    except Exception:
+        db.rollback()
+        for p in written:
+            p.unlink(missing_ok=True)
+        raise
     return d
 
 

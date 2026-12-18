@@ -56,16 +56,8 @@ export default function PendingRetestPage() {
                   <td className="px-4 py-3 text-sm text-ink">{d.developer_comment || <span className="text-muted">—</span>}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
-                      <Button variant="danger" className="px-2.5 py-1.5" icon={XCircle} onClick={() => setDialog({ d, result: "FAIL" })}>Open</Button>
-                      <Button variant="secondary" className="border-brand-600/40 px-2.5 py-1.5 text-brand-700 hover:bg-brand-50" icon={Check} onClick={async () => {
-                        try {
-                          await defectService.retest(d.id, "ACCEPT", "Accepted");
-                          toast.success(`${d.defect_code} moved to Accepted.`);
-                          reload();
-                        } catch (err) {
-                          toast.error(err.message);
-                        }
-                      }}>Accept</Button>
+                      <Button variant="danger" className="px-2.5 py-1.5" icon={XCircle} onClick={() => setDialog({ d, result: "FAIL" })}>Reopen</Button>
+                      <Button variant="secondary" className="border-brand-600/40 px-2.5 py-1.5 text-brand-700 hover:bg-brand-50" icon={Check} onClick={() => setDialog({ d, result: "ACCEPT" })}>Accept</Button>
                       <Button className="bg-success-600 px-2.5 py-1.5 hover:bg-success-600/90" icon={CheckCircle2} onClick={() => setDialog({ d, result: "PASS" })}>Closed</Button>
                     </div>
                   </td>
@@ -82,10 +74,14 @@ export default function PendingRetestPage() {
             title={`${meta.title} · ${dialog.d.defect_code}`}
             variant={meta.variant} confirmLabel={meta.confirm}
             message={`${dialog.d.summary} — ${meta.message}`}
-            commentLabel={meta.commentLabel} commentRequired
+            commentLabel={meta.commentLabel} commentRequired allowFiles
             onClose={() => setDialog(null)}
-            onConfirm={async (c) => {
-              await defectService.retest(dialog.d.id, dialog.result, c);
+            onConfirm={async (c, files) => {
+              if (files?.length) {
+                await defectService.retestWithFiles(dialog.d.id, dialog.result, c, files);
+              } else {
+                await defectService.retest(dialog.d.id, dialog.result, c);
+              }
               setData(data.filter((x) => x.id !== dialog.d.id));
               toast.success(`${dialog.d.defect_code} ${meta.toast}.`);
               navigate(`/projects/${dialog.d.project.id}`);
