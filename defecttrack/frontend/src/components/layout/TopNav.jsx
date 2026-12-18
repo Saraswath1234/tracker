@@ -72,11 +72,11 @@ export default function TopNav({ onMenu }) {
 
   return (
     <header className="sticky top-0 z-30 bg-navy-900 text-white shadow-sm">
-      <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
-        <button onClick={onMenu} className="rounded-md p-2 text-navy-200 hover:bg-navy-800 hover:text-white lg:hidden" aria-label="Open menu">
+      <div className="flex h-11 items-center gap-3 px-4 sm:px-6">
+        <button onClick={onMenu} className="rounded-md p-1.5 text-navy-200 hover:bg-navy-800 hover:text-white lg:hidden" aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex items-center">
+        <div className="flex items-center scale-90 origin-left">
           <Logo light />
         </div>
 
@@ -87,24 +87,24 @@ export default function TopNav({ onMenu }) {
         </div>
       </div>
 
-      <nav className="hidden overflow-x-auto border-t border-navy-800 bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1" aria-label="Main navigation">
+      <nav className="hidden overflow-x-auto border-t border-navy-800 bg-navy-900 px-4 sm:px-6 lg:flex lg:items-center lg:gap-1.5" aria-label="Main navigation">
         {visibleItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
-              `relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2.5 text-[13px] transition-colors ${
+              `relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-3.5 text-[14.5px] font-medium transition-colors ${
                 isActive
-                  ? "bg-navy-800/90 font-semibold text-white"
-                  : "text-navy-200 hover:bg-navy-800/50 hover:text-white"
+                  ? "bg-navy-800/95 font-semibold text-white"
+                  : "text-white/85 hover:bg-navy-800/60 hover:text-white"
               }`
             }
           >
             {({ isActive }) => (
               <>
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-brand-400" : "opacity-80"}`} strokeWidth={1.75} />
+                <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-brand-400" : "text-white/80"}`} strokeWidth={1.85} />
                 <span>{label}</span>
-                {isActive && <span className="absolute inset-x-0 bottom-0 h-[2.5px] bg-brand-500" aria-hidden />}
+                {isActive && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-brand-500" aria-hidden />}
               </>
             )}
           </NavLink>
