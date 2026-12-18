@@ -1,7 +1,8 @@
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -156,6 +157,29 @@ def comment(defect_id: int, body: CommentIn, db: Session = Depends(get_db), user
     return svc.add_comment(db, user, defect_id, body.body, parent_id=body.parent_id, mention_ids=body.mention_ids)
 
 
+@router.post("/defects/{defect_id}/comments/upload", response_model=CommentOut, status_code=201)
+def comment_with_files(
+    defect_id: int,
+    body: str = Form(""),
+    parent_id: int | None = Form(None),
+    mention_ids: str = Form(""),
+    files: list[UploadFile] = File(default=[]),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if len(files) > 10:
+        raise HTTPException(422, "Attach up to 10 files at a time.")
+    parsed_mentions: list[int] = []
+    if mention_ids.strip():
+        try:
+            raw = json.loads(mention_ids)
+            if isinstance(raw, list):
+                parsed_mentions = [int(x) for x in raw]
+        except Exception:
+            parsed_mentions = [int(x) for x in mention_ids.split(",") if x.strip().isdigit()]
+    return svc.add_comment_with_files(db, user, defect_id, body, files, parent_id=parent_id, mention_ids=parsed_mentions)
+
+
 @router.post("/defects/{defect_id}/attachments", response_model=list[AttachmentOut], status_code=201)
 def upload(defect_id: int, files: list[UploadFile] = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if len(files) > 10:
@@ -164,11 +188,12 @@ def upload(defect_id: int, files: list[UploadFile] = File(...), db: Session = De
 
 
 @router.get("/attachments/{attachment_id}")
-def download(attachment_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def download(attachment_id: int, download: bool = False, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     a = svc.get_attachment(db, user, attachment_id)
     if not Path(a.stored_path).exists():
         raise HTTPException(404, "The file is missing from storage.")
-    return FileResponse(a.stored_path, media_type=a.content_type, filename=a.file_name, content_disposition_type="inline")
+    disposition = "attachment" if download else "inline"
+    return FileResponse(a.stored_path, media_type=a.content_type, filename=a.file_name, content_disposition_type=disposition)
 
 
 @router.delete("/attachments/{attachment_id}", response_model=Message)

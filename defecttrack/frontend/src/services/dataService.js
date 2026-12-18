@@ -26,6 +26,14 @@ export const defectService = {
   transition: (id, to_status_id, comment) => api.post(`/api/defects/${id}/transition`, { to_status_id, comment }),
   retest: (id, result, comments) => api.post(`/api/defects/${id}/retest`, { result, comments }),
   comment: (id, body, extra = {}) => api.post(`/api/defects/${id}/comments`, { body, ...extra }),
+  commentWithFiles: (id, { body = "", parent_id = null, mention_ids = [], files = [] }) => {
+    const fd = new FormData();
+    fd.append("body", body);
+    if (parent_id != null) fd.append("parent_id", String(parent_id));
+    if (mention_ids?.length) fd.append("mention_ids", JSON.stringify(mention_ids));
+    files.forEach((f) => fd.append("files", f, f.name));
+    return request(`/api/defects/${id}/comments/upload`, { method: "POST", body: fd });
+  },
   upload: (id, files) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f, f.name));

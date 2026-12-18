@@ -54,7 +54,8 @@ class Defect(TimestampMixin, Base):
         primaryjoin="and_(DefectComment.defect_id == Defect.id, DefectComment.is_deleted.is_(False))", viewonly=True,
     )
     attachments: Mapped[list["DefectAttachment"]] = relationship(
-        back_populates="defect", primaryjoin="and_(DefectAttachment.defect_id == Defect.id, DefectAttachment.is_deleted.is_(False))",
+        back_populates="defect",
+        primaryjoin="and_(DefectAttachment.defect_id == Defect.id, DefectAttachment.is_deleted.is_(False), DefectAttachment.comment_id.is_(None))",
         viewonly=True,
     )
 
@@ -81,6 +82,11 @@ class DefectComment(TimestampMixin, Base):
 
     defect: Mapped[Defect] = relationship(back_populates="comments")
     author = relationship("User", foreign_keys=[author_id], lazy="joined")
+    attachments: Mapped[list["DefectAttachment"]] = relationship(
+        order_by="DefectAttachment.created_at",
+        primaryjoin="and_(DefectAttachment.comment_id == DefectComment.id, DefectAttachment.is_deleted.is_(False))",
+        viewonly=True,
+    )
 
 
 class DefectAttachment(Base):
@@ -88,6 +94,7 @@ class DefectAttachment(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     defect_id: Mapped[int] = mapped_column(ForeignKey("defects.id", ondelete="CASCADE"), index=True, nullable=False)
+    comment_id: Mapped[int | None] = mapped_column(ForeignKey("defect_comments.id", ondelete="CASCADE"), index=True)
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
     stored_path: Mapped[str] = mapped_column(String(500), nullable=False)
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)

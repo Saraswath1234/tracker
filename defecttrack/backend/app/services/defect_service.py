@@ -437,26 +437,52 @@ def retest(db: Session, user: User, defect_id: int, result: str, comments: str) 
 
 # ---------------------------------------------------------------- comments and attachments
 
-def add_comment(
-    db: Session, user: User, defect_id: int, body: str,
-    parent_id: int | None = None, mention_ids: list[int] | None = None,
-) -> DefectComment:
-    if not user.has_permission(P.DEFECTS_COMMENT):
-        raise HTTPException(403, "Your role can't comment.")
-    d = get_defect(db, user, defect_id)
-    parent = None
-    if parent_id is not None:
-        parent = db.get(DefectComment, parent_id)
-        if parent is None or parent.is_deleted or parent.defect_id != d.id:
-            raise HTTPException(404, "Parent comment not found.")
-    c = DefectComment(defect_id=d.id, author_id=user.id, parent_id=parent_id, body=body)
-    db.add(c)
-    history_service.record(db, d, user, "COMMENTED", note=body[:1000])
-    _claim_developer_on_response(db, user, d)
-    d.updated_at = now()
-    db.flush()
+BLOCKED_FILE_EXTS = {".exe", ".bat", ".cmd", ".sh", ".msi", ".ps1", ".vbs", ".scr", ".com"}
 
-    snippet = body[:300]
+
+def _save_files(
+    db: Session, user: User, d: Defect, files: list[UploadFile],
+    *, comment_id: int | None = None, allow_any_file: bool = False,
+) -> tuple[list[DefectAttachment], list[Path]]:
+    rules = get_setting(db, "attachments")
+    allowed, max_bytes = set(rules["allowed_types"]), int(rules["max_size_mb"]) * 1024 * 1024
+    folder = Path(get_settings().upload_dir) / str(d.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    saved, written = [], []
+    for f in files:
+        orig_name = (f.filename or "attachment").strip()
+        suffix = Path(orig_name).suffix.lower()
+        ctype = f.content_type or "application/octet-stream"
+        if allow_any_file:
+            if suffix in BLOCKED_FILE_EXTS:
+                raise HTTPException(422, f"{orig_name}: executable files are not allowed.")
+        elif ctype not in allowed:
+            raise HTTPException(422, f"{orig_name}: only PNG, JPEG, GIF and WebP images are allowed.")
+        data = f.file.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise HTTPException(422, f"{orig_name} is larger than {rules['max_size_mb']} MB.")
+        if not data:
+            raise HTTPException(422, f"{orig_name} is empty.")
+        ext = suffix or {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}.get(ctype, "")
+        path = folder / f"{uuid.uuid4().hex}{ext}"
+        path.write_bytes(data)
+        written.append(path)
+        name = (orig_name or f"attachment{ext}")[:255]
+        a = DefectAttachment(
+            defect_id=d.id, comment_id=comment_id, file_name=name, stored_path=str(path),
+            content_type=ctype, size_bytes=len(data), uploaded_by_id=user.id,
+        )
+        db.add(a)
+        saved.append(a)
+        history_service.record(db, d, user, "ATTACHMENT_ADDED", "Discussion File" if comment_id else "Screenshot", None, name)
+    return saved, written
+
+
+def _notify_comment(
+    db: Session, user: User, d: Defect, body: str,
+    parent: DefectComment | None, mention_ids: list[int] | None, file_count: int = 0,
+) -> None:
+    snippet = body[:300] if body else f"Sent {file_count} file(s)"
     active_users = list(db.scalars(select(User).where(User.is_active)).unique())
     body_lower = body.lower()
     want_ids = set(mention_ids or [])
@@ -481,9 +507,51 @@ def add_comment(
     already_notified = mentioned_ids | ({reply_target.id} if reply_target else set())
     others = [u for u in [*_developer_recipients(db, d), d.assigned_tester, d.created_by] if u and u.id not in already_notified]
     notification_service.notify(db, others, "comment_added",
-                                f"New comment on {d.defect_code}", f"{user.full_name}: {snippet}", d, exclude=user)
-    db.commit()
-    db.refresh(c)
+                                f"New discussion message on {d.defect_code}", f"{user.full_name}: {snippet}", d, exclude=user)
+
+
+def add_comment(
+    db: Session, user: User, defect_id: int, body: str,
+    parent_id: int | None = None, mention_ids: list[int] | None = None,
+) -> DefectComment:
+    return add_comment_with_files(db, user, defect_id, body, [], parent_id=parent_id, mention_ids=mention_ids)
+
+
+def add_comment_with_files(
+    db: Session, user: User, defect_id: int, body: str, files: list[UploadFile],
+    parent_id: int | None = None, mention_ids: list[int] | None = None,
+) -> DefectComment:
+    if not user.has_permission(P.DEFECTS_COMMENT):
+        raise HTTPException(403, "Your role can't post in discussion.")
+    clean_body = (body or "").strip()
+    if not clean_body and not files:
+        raise HTTPException(422, "Enter a message or attach at least one file.")
+    d = get_defect(db, user, defect_id)
+    parent = None
+    if parent_id is not None:
+        parent = db.get(DefectComment, parent_id)
+        if parent is None or parent.is_deleted or parent.defect_id != d.id:
+            raise HTTPException(404, "Parent message not found.")
+    written: list[Path] = []
+    try:
+        c = DefectComment(defect_id=d.id, author_id=user.id, parent_id=parent_id, body=clean_body)
+        db.add(c)
+        db.flush()
+        if files:
+            _, written = _save_files(db, user, d, files, comment_id=c.id, allow_any_file=True)
+        note_text = clean_body[:1000] if clean_body else f"Attached {len(files)} file(s)"
+        history_service.record(db, d, user, "COMMENTED", note=note_text)
+        _claim_developer_on_response(db, user, d)
+        d.updated_at = now()
+        db.flush()
+        _notify_comment(db, user, d, clean_body, parent, mention_ids, file_count=len(files))
+        db.commit()
+        db.refresh(c)
+    except Exception:
+        db.rollback()
+        for p in written:
+            p.unlink(missing_ok=True)
+        raise
     return c
 
 
@@ -491,30 +559,9 @@ def add_attachments(db: Session, user: User, defect_id: int, files: list[UploadF
     d = get_defect(db, user, defect_id)
     if not (_can_edit(db, user, d) or user.has_permission(P.DEFECTS_COMMENT)):
         raise HTTPException(403, "You can't add screenshots to this defect.")
-    rules = get_setting(db, "attachments")
-    allowed, max_bytes = set(rules["allowed_types"]), int(rules["max_size_mb"]) * 1024 * 1024
-    folder = Path(get_settings().upload_dir) / str(d.id)
-    folder.mkdir(parents=True, exist_ok=True)
     saved, written = [], []
     try:
-        for f in files:
-            if f.content_type not in allowed:
-                raise HTTPException(422, f"{f.filename}: only PNG, JPEG, GIF and WebP images are allowed.")
-            data = f.file.read(max_bytes + 1)
-            if len(data) > max_bytes:
-                raise HTTPException(422, f"{f.filename} is larger than {rules['max_size_mb']} MB.")
-            if not data:
-                raise HTTPException(422, f"{f.filename} is empty.")
-            ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}.get(f.content_type, "")
-            path = folder / f"{uuid.uuid4().hex}{ext}"
-            path.write_bytes(data)
-            written.append(path)
-            name = (f.filename or f"screenshot{ext}")[:255]
-            a = DefectAttachment(defect_id=d.id, file_name=name, stored_path=str(path), content_type=f.content_type,
-                                 size_bytes=len(data), uploaded_by_id=user.id)
-            db.add(a)
-            saved.append(a)
-            history_service.record(db, d, user, "ATTACHMENT_ADDED", "Screenshot", None, name)
+        saved, written = _save_files(db, user, d, files)
         _claim_developer_on_response(db, user, d)
         d.updated_at = now()
         db.commit()

@@ -1,19 +1,20 @@
-import { Check, CheckCircle2, ExternalLink, Pencil, Reply, Send, Trash2, X, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Download, ExternalLink, FileText, Paperclip, Pencil, Reply, Send, Trash2, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AttachmentGallery, ScreenshotPicker } from "../components/defects/Screenshots";
+import { AttachmentGallery, AuthImage, ScreenshotPicker } from "../components/defects/Screenshots";
 import { DELETE_DEFECT_MESSAGE } from "../components/defects/DefectTable";
 import { RETEST_META, findLastEdit } from "../components/defects/historyText";
 import { PriorityBadge, StatusBadge } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
-import { ConfirmDialog } from "../components/ui/Modal";
+import Modal, { ConfirmDialog } from "../components/ui/Modal";
 import { BackButton } from "../components/ui/PageHeader";
 import { ErrorBanner, Spinner } from "../components/ui/States";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { useAsync } from "../hooks/useAsync";
+import { downloadFile } from "../services/api";
 import { defectService, userService } from "../services/dataService";
-import { fmtDateTime, initials } from "../utils/format";
+import { fmtBytes, fmtDateTime, initials } from "../utils/format";
 
 function Section({ title, children, action }) {
   return (
@@ -82,6 +83,9 @@ export default function DefectDetailsPage() {
   const [mentionMatch, setMentionMatch] = useState(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const commentRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const [discussionFiles, setDiscussionFiles] = useState([]);
+  const [previewImage, setPreviewImage] = useState(null);
   const [posting, setPosting] = useState(false);
   const [newFiles, setNewFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
@@ -150,26 +154,49 @@ export default function DefectDetailsPage() {
     requestAnimationFrame(() => commentRef.current?.focus());
   };
 
+  const addDiscussionFiles = (list) => {
+    const blocked = /\.(exe|bat|cmd|sh|msi|ps1|vbs|scr|com)$/i;
+    const next = [...discussionFiles];
+    for (const f of list) {
+      if (next.length >= 10) { toast.error("You can attach up to 10 files per message."); break; }
+      if (blocked.test(f.name || "")) { toast.error(`${f.name}: executable files are not allowed.`); continue; }
+      if (f.size > 10 * 1048576) { toast.error(`${f.name} is larger than 10 MB.`); continue; }
+      const name = f.name && f.name !== "image.png" ? f.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+      next.push(new File([f], name, { type: f.type || "application/octet-stream" }));
+    }
+    setDiscussionFiles(next);
+  };
+
   const postComment = async (e) => {
     e?.preventDefault();
-    if (!comment.trim()) return;
+    if (!comment.trim() && discussionFiles.length === 0) return;
     setPosting(true);
     try {
       const activeMentionIds = mentionIds.filter((uid) => {
         const m = team.find((u) => u.id === uid);
         return m && comment.toLowerCase().includes(`@${m.full_name.toLowerCase()}`);
       });
-      await defectService.comment(d.id, comment.trim(), {
-        parent_id: replyTo?.id ?? null,
-        mention_ids: activeMentionIds,
-      });
+      if (discussionFiles.length > 0) {
+        await defectService.commentWithFiles(d.id, {
+          body: comment.trim(),
+          parent_id: replyTo?.id ?? null,
+          mention_ids: activeMentionIds,
+          files: discussionFiles,
+        });
+      } else {
+        await defectService.comment(d.id, comment.trim(), {
+          parent_id: replyTo?.id ?? null,
+          mention_ids: activeMentionIds,
+        });
+      }
       setComment("");
+      setDiscussionFiles([]);
       setReplyTo(null);
       setMentionIds([]);
       setMentionMatch(null);
       await reload({ quiet: true });
       window.dispatchEvent(new Event("defecttrack:changed"));
-      toast.success(replyTo ? "Reply sent." : "Comment added.");
+      toast.success(replyTo ? "Reply sent." : "Message sent.");
     }
     catch (err) { toast.error(err.message); }
     setPosting(false);
@@ -294,8 +321,8 @@ export default function DefectDetailsPage() {
             </div>
           </Section>
 
-          <Section title={`Conversation (${d.comments.length})`} action={<span className="inline-flex items-center gap-1.5 text-xs text-success-600"><span className="h-1.5 w-1.5 rounded-full bg-success-600" />Live</span>}>
-            {d.comments.length === 0 && <p className="mb-4 text-sm text-muted">No comments yet. Type <span className="font-medium text-ink">@</span> to tag someone and start a conversation.</p>}
+          <Section title={`Discussion (${d.comments.length})`} action={<span className="inline-flex items-center gap-1.5 text-xs text-success-600"><span className="h-1.5 w-1.5 rounded-full bg-success-600" />Live</span>}>
+            {d.comments.length === 0 && <p className="mb-4 text-sm text-muted">No messages yet. Type <span className="font-medium text-ink">@</span> to tag someone or attach screenshots/files to start a discussion.</p>}
             {(() => {
               const byId = new Map(d.comments.map((c) => [c.id, c]));
               const repliesByParent = new Map();
@@ -355,7 +382,38 @@ export default function DefectDetailsPage() {
                             )}
                           </div>
                         </div>
-                        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{renderCommentBody(c.body, team)}</p>
+                        {c.body && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{renderCommentBody(c.body, team)}</p>}
+                        {c.attachments?.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {c.attachments.map((a) =>
+                              a.content_type?.startsWith("image/") ? (
+                                <button
+                                  key={a.id}
+                                  type="button"
+                                  onClick={() => setPreviewImage(a)}
+                                  className="group overflow-hidden rounded-lg border border-line bg-white text-left shadow-sm hover:border-brand-400"
+                                  title={`Preview ${a.file_name}`}
+                                >
+                                  <AuthImage attachmentId={a.id} alt={a.file_name} className="h-28 w-40 object-cover" />
+                                  <span className="block max-w-[10rem] truncate px-2 py-1 text-[11px] text-muted">{a.file_name}</span>
+                                </button>
+                              ) : (
+                                <button
+                                  key={a.id}
+                                  type="button"
+                                  onClick={() => downloadFile(`/api/attachments/${a.id}?download=1`, a.file_name).catch((err) => toast.error(err.message))}
+                                  className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink shadow-sm hover:border-brand-400 hover:bg-canvas"
+                                  title={`Download ${a.file_name}`}
+                                >
+                                  <FileText className="h-4 w-4 shrink-0 text-brand-600" />
+                                  <span className="max-w-[12rem] truncate font-medium">{a.file_name}</span>
+                                  <span className="text-[11px] text-muted">{fmtBytes(a.size_bytes)}</span>
+                                  <Download className="h-3.5 w-3.5 shrink-0 text-muted" />
+                                </button>
+                              )
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                     {replies.length > 0 && (
@@ -369,7 +427,18 @@ export default function DefectDetailsPage() {
               return <ul className="mb-5 flex flex-col gap-3">{roots.map((c) => renderItem(c, false))}</ul>;
             })()}
             {p.can_comment && (
-              <form onSubmit={postComment} className="relative space-y-2">
+              <form
+                data-discussion-form="true"
+                onSubmit={postComment}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  if (e.dataTransfer?.files?.length) {
+                    e.preventDefault();
+                    addDiscussionFiles([...e.dataTransfer.files]);
+                  }
+                }}
+                className="relative space-y-2"
+              >
                 {replyTo && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-1.5 text-xs">
                     <span className="min-w-0 truncate text-ink">
@@ -402,16 +471,26 @@ export default function DefectDetailsPage() {
                     </ul>
                   </div>
                 )}
-                <label htmlFor="new-comment" className="sr-only">Add a comment</label>
+                <label htmlFor="new-comment" className="sr-only">Add to discussion</label>
                 <textarea
                   ref={commentRef}
                   id="new-comment"
                   rows={3}
                   className="input"
-                  placeholder={replyTo ? `Reply to ${replyTo.author.full_name}… (type @ to tag someone)` : "Write a message… (type @ to tag someone)"}
+                  placeholder={replyTo ? `Reply to ${replyTo.author.full_name}… (type @ to tag someone)` : "Write a message… (type @ to tag someone, or paste/attach screenshots & files)"}
                   value={comment}
                   onChange={(e) => { setComment(e.target.value); updateMentionState(e.target.value, e.target.selectionStart); }}
                   onClick={(e) => updateMentionState(e.target.value, e.target.selectionStart)}
+                  onPaste={(e) => {
+                    const files = [...(e.clipboardData?.items || [])]
+                      .filter((i) => i.kind === "file")
+                      .map((i) => i.getAsFile())
+                      .filter(Boolean);
+                    if (files.length) {
+                      e.preventDefault();
+                      addDiscussionFiles(files);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (mentionMatch && mentionCandidates.length > 0) {
                       if (e.key === "ArrowDown") { e.preventDefault(); setMentionIdx((i) => (i + 1) % mentionCandidates.length); return; }
@@ -419,16 +498,50 @@ export default function DefectDetailsPage() {
                       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); insertMention(mentionCandidates[mentionIdx] || mentionCandidates[0]); return; }
                       if (e.key === "Escape") { e.preventDefault(); setMentionMatch(null); return; }
                     }
-                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && comment.trim()) {
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (comment.trim() || discussionFiles.length > 0)) {
                       e.preventDefault();
                       postComment();
                     }
                   }}
                   maxLength={10000}
                 />
+                {discussionFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2 rounded-lg border border-line bg-canvas/50 p-2">
+                    {discussionFiles.map((f, idx) => (
+                      <div key={idx} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1 text-xs">
+                        <Paperclip className="h-3.5 w-3.5 text-brand-600" />
+                        <span className="max-w-[12rem] truncate font-medium">{f.name}</span>
+                        <span className="text-[11px] text-muted">{fmtBytes(f.size)}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDiscussionFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          className="rounded p-0.5 text-muted hover:bg-danger-50 hover:text-danger-600"
+                          aria-label={`Remove ${f.name}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    if (e.target.files?.length) addDiscussionFiles([...e.target.files]);
+                    e.target.value = "";
+                  }}
+                />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button type="submit" icon={Send} loading={posting} disabled={!comment.trim()}>{replyTo ? "Send reply" : "Send"}</Button>
-                  <span className="text-xs text-muted">Type @ to tag · Ctrl+Enter to send</span>
+                  <div className="flex items-center gap-2">
+                    <Button type="submit" icon={Send} loading={posting} disabled={!comment.trim() && discussionFiles.length === 0}>{replyTo ? "Send reply" : "Send"}</Button>
+                    <Button type="button" variant="secondary" icon={Paperclip} onClick={() => fileInputRef.current?.click()}>
+                      Attach
+                    </Button>
+                  </div>
+                  <span className="text-xs text-muted">Type @ to tag · Ctrl+V to paste screenshot · Ctrl+Enter to send</span>
                 </div>
               </form>
             )}
@@ -495,6 +608,22 @@ export default function DefectDetailsPage() {
       {dialog?.kind === "attachment" && (
         <ConfirmDialog title="Remove screenshot?" variant="danger" confirmLabel="Remove" message={`${dialog.a.file_name} will be hidden from this defect. The removal is recorded in Activity History.`} onClose={() => setDialog(null)}
           onConfirm={async () => { await defectService.removeAttachment(dialog.a.id); await reload({ quiet: true }); toast.success("Screenshot removed."); }} />
+      )}
+      {previewImage && (
+        <Modal
+          title={previewImage.file_name}
+          onClose={() => setPreviewImage(null)}
+          footer={
+            <>
+              <Button variant="secondary" icon={Download} onClick={() => downloadFile(`/api/attachments/${previewImage.id}?download=1`, previewImage.file_name).catch((err) => toast.error(err.message))}>
+                Download
+              </Button>
+              <Button onClick={() => setPreviewImage(null)}>Close</Button>
+            </>
+          }
+        >
+          <AuthImage attachmentId={previewImage.id} alt={previewImage.file_name} className="max-h-[70vh] w-full rounded object-contain" />
+        </Modal>
       )}
     </>
   );

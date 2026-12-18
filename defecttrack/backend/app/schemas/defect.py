@@ -174,6 +174,7 @@ class CommentOut(ORMModel):
     body: str
     author: UserRef
     created_at: datetime
+    attachments: list[AttachmentOut] = []
 
 
 class HistoryOut(ORMModel):

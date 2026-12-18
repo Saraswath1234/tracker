@@ -24,6 +24,7 @@ export function ScreenshotPicker({ files, onChange, maxMb = 10, onError, compact
 
   useEffect(() => {
     const onPaste = (e) => {
+      if (e.target?.closest?.("[data-discussion-form]")) return;
       const imgs = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile());
       if (imgs.length) { e.preventDefault(); add(imgs); }
     };
