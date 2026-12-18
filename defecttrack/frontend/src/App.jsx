@@ -16,6 +16,7 @@ import ReportsPage from "./pages/ReportsPage";
 import RtmPage from "./pages/RtmPage";
 import SettingsPage from "./pages/SettingsPage";
 import TeamPage from "./pages/TeamPage";
+import TestCaseEditPage from "./pages/TestCaseEditPage";
 import TestCasesPage from "./pages/TestCasesPage";
 import { ForbiddenPage, NotFoundPage } from "./pages/SystemPages";
 
@@ -73,6 +74,7 @@ export default function App() {
         </Route>
         <Route element={<RequirePermission permission="defects.retest" roles={["ADMIN", "TEST_LEAD", "TESTER"]} />}>
           <Route path="/test-cases" element={<TestCasesPage />} />
+          <Route path="/test-cases/rows/:rowId/edit" element={<TestCaseEditPage />} />
           <Route path="/test-cases/*" element={<Navigate to="/test-cases" replace />} />
           <Route path="/rtm" element={<RtmPage />} />
         </Route>

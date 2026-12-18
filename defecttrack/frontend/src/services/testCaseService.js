@@ -47,6 +47,8 @@ export const testCaseService = {
   addRow: (sheetId, data) =>
     request(`/api/test-cases/sheets/${sheetId}/rows`, { method: "POST", body: { data } }),
 
+  getRow: (rowId) => request(`/api/test-cases/rows/${rowId}`),
+
   updateRow: (rowId, data) =>
     request(`/api/test-cases/rows/${rowId}`, { method: "PUT", body: { data } }),
 

@@ -611,6 +611,38 @@ def _next_test_case_id(sheet: TestCaseSheet, rows: list[TestCaseRow]) -> tuple[s
     return key, f"{best_prefix}{str(max_num + 1).zfill(pad)}"
 
 
+def get_row_detail(db: Session, row_id: int) -> dict[str, Any]:
+    row = db.get(TestCaseRow, row_id)
+    if not row:
+        raise HTTPException(404, "Test case row not found.")
+    sheet = db.get(TestCaseSheet, row.sheet_id)
+    if not sheet:
+        raise HTTPException(404, "Test case sheet not found.")
+    linked_defect_code = None
+    if row.linked_defect_id:
+        d = db.get(Defect, row.linked_defect_id)
+        if d:
+            linked_defect_code = d.defect_code
+    return {
+        "sheet_id": sheet.id,
+        "sheet_name": sheet.sheet_name,
+        "project_id": sheet.project_id,
+        "columns": sheet.columns_json or [],
+        "row": {
+            "id": row.id,
+            "sheet_id": row.sheet_id,
+            "row_index": row.row_index,
+            "data": row.data_json or {},
+            "execution_status": row.execution_status,
+            "actual_result": row.actual_result,
+            "comments": row.comments,
+            "linked_defect_id": row.linked_defect_id,
+            "linked_defect_code": linked_defect_code,
+            "executed_at": row.executed_at.isoformat() if row.executed_at else None,
+        },
+    }
+
+
 def add_sheet_row(db: Session, sheet_id: int, data: dict[str, Any]) -> dict[str, Any]:
     sheet = db.get(TestCaseSheet, sheet_id)
     if not sheet:

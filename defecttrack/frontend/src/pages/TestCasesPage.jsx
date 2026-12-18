@@ -51,7 +51,9 @@ function getEffectiveStatus(row) {
 }
 
 const TESTING_PHASES = ["In-Sprint", "End to End", "UAT", "Production"];
-const isTestingPhaseCol = (col) => /^testing\s*phase$/i.test(`${col?.label || ""} ${col?.key || ""}`.trim());
+const isTestingPhaseCol = (col) =>
+  /^testing\s*phase$/i.test(String(col?.label || "").trim()) ||
+  /^testing\s*phase$/i.test(String(col?.key || "").trim());
 
 const displayColLabel = (col) => {
   const label = String(col?.label || "").trim();
@@ -152,7 +154,7 @@ export default function TestCasesPage() {
   // Imported sheets & active tab
   const [sheets, setSheets] = useState([]);
   const [loadingSheets, setLoadingSheets] = useState(true);
-  const [activeSheetId, setActiveSheetId] = useState(null);
+  const [activeSheetId, setActiveSheetId] = useState(() => Number(searchParams.get("sheet_id")) || null);
 
   // Active sheet detail
   const [activeSheet, setActiveSheet] = useState(null);
@@ -1058,9 +1060,9 @@ export default function TestCasesPage() {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => startEditRow(row)}
+                                      onClick={() => navigate(`/test-cases/rows/${row.id}/edit?project_id=${selectedProjectId || ""}&sheet_id=${activeSheetId || ""}`)}
                                       className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
-                                      title="Edit Row"
+                                      title="Edit Test Case"
                                     >
                                       <Pencil className="h-3 w-3" /> Edit
                                     </button>

@@ -193,6 +193,15 @@ def add_row(
     return test_case_service.add_sheet_row(db, sheet_id, payload.data)
 
 
+@router.get("/rows/{row_id}")
+def get_row(
+    row_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_non_developer),
+):
+    return test_case_service.get_row_detail(db, row_id)
+
+
 @router.put("/rows/{row_id}", response_model=TestCaseRowOut)
 def update_row(
     row_id: int,
