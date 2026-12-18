@@ -11,7 +11,7 @@ export default function AppLayout() {
   return (
     <div className="min-h-full">
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
-      <div>
+      <div className="lg:pl-60">
         <TopNav onMenu={() => setMenuOpen(true)} />
         <main className="w-full px-4 py-6 sm:px-6 lg:py-6">
           {error && <div className="mb-6"><ErrorBanner message={error} onRetry={refresh} /></div>}
